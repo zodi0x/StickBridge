@@ -51,6 +51,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsStore.setDynamicColors(enabled) }
     }
 
+    fun setOledMode(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setOledMode(enabled) }
+    }
+
     fun setDefaultPublisher(publisher: String) {
         viewModelScope.launch { settingsStore.setDefaultPublisher(publisher) }
     }

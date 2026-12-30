@@ -19,6 +19,7 @@ class SettingsDataStore(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLORS = booleanPreferencesKey("dynamic_colors")
+        val OLED_MODE = booleanPreferencesKey("oled_mode")
         val DEFAULT_PUBLISHER = stringPreferencesKey("default_publisher")
         val DEFAULT_WHATSAPP_PACKAGE = stringPreferencesKey("default_whatsapp_package")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
@@ -30,7 +31,8 @@ class SettingsDataStore(private val context: Context) {
         } ?: AppThemeMode.DARK
         AppSettings(
             themeMode = theme,
-            dynamicColors = prefs[Keys.DYNAMIC_COLORS] ?: false,
+            dynamicColors = prefs[Keys.DYNAMIC_COLORS] ?: true,
+            oledMode = prefs[Keys.OLED_MODE] ?: false,
             defaultPublisher = prefs[Keys.DEFAULT_PUBLISHER] ?: "StickBridge",
             defaultWhatsAppPackage = prefs[Keys.DEFAULT_WHATSAPP_PACKAGE] ?: "com.whatsapp",
             hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false
@@ -43,6 +45,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setDynamicColors(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.DYNAMIC_COLORS] = enabled }
+    }
+
+    suspend fun setOledMode(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.OLED_MODE] = enabled }
     }
 
     suspend fun setDefaultPublisher(publisher: String) {

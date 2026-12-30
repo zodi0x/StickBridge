@@ -71,7 +71,7 @@ fun StickBridgeNav(
                     durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
                     easing = StickBridgeMotion.SurfaceEnterEasing
                 ),
-                initialOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() }
+                initialOffsetX = { fullWidth -> (fullWidth * 0.14f).toInt() }
             ) + fadeIn(
                 animationSpec = tween(
                     durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
@@ -80,13 +80,7 @@ fun StickBridgeNav(
             )
         },
         exitTransition = {
-            slideOutHorizontally(
-                animationSpec = tween(
-                    durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
-                    easing = StickBridgeMotion.SurfaceExitEasing
-                ),
-                targetOffsetX = { fullWidth -> -(fullWidth * 0.08f).toInt() }
-            ) + fadeOut(
+            fadeOut(
                 animationSpec = tween(
                     durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
                     easing = StickBridgeMotion.SurfaceExitEasing
@@ -94,13 +88,7 @@ fun StickBridgeNav(
             )
         },
         popEnterTransition = {
-            scaleIn(
-                animationSpec = tween(
-                    durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
-                    easing = StickBridgeMotion.SurfaceEnterEasing
-                ),
-                initialScale = 0.94f
-            ) + fadeIn(
+            fadeIn(
                 animationSpec = tween(
                     durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
                     easing = StickBridgeMotion.SurfaceEnterEasing
@@ -108,18 +96,12 @@ fun StickBridgeNav(
             )
         },
         popExitTransition = {
-            scaleOut(
+            slideOutHorizontally(
                 animationSpec = tween(
                     durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
                     easing = StickBridgeMotion.SurfaceExitEasing
                 ),
-                targetScale = 0.92f
-            ) + slideOutHorizontally(
-                animationSpec = tween(
-                    durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
-                    easing = StickBridgeMotion.SurfaceExitEasing
-                ),
-                targetOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() }
+                targetOffsetX = { fullWidth -> (fullWidth * 0.14f).toInt() }
             ) + fadeOut(
                 animationSpec = tween(
                     durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,

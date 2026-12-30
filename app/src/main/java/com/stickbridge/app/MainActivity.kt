@@ -45,7 +45,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by container.settingsStore.settingsFlow
                 .collectAsStateWithLifecycle(
-                    initialValue = AppSettings(themeMode = AppThemeMode.DARK, dynamicColors = false)
+                    initialValue = AppSettings(
+                        themeMode = AppThemeMode.DARK,
+                        dynamicColors = true,
+                        oledMode = false
+                    )
                 )
 
             var startOnSetup by remember { mutableStateOf<Boolean?>(null) }
@@ -62,7 +66,8 @@ class MainActivity : ComponentActivity() {
 
             StickBridgeTheme(
                 themeMode = settings.themeMode,
-                dynamicColors = settings.dynamicColors
+                dynamicColors = settings.dynamicColors,
+                oledMode = settings.oledMode
             ) {
                 AnimatedContent(
                     targetState = showSplash || startOnSetup == null,

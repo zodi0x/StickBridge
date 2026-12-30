@@ -98,7 +98,8 @@ data class LogEntry(
 
 data class AppSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val dynamicColors: Boolean = false,
+    val dynamicColors: Boolean = true,
+    val oledMode: Boolean = false,
     val defaultPublisher: String = "StickBridge",
     val defaultWhatsAppPackage: String = "com.whatsapp",
     val hasCompletedOnboarding: Boolean = false

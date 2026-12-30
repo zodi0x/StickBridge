@@ -30,6 +30,8 @@ import com.stickbridge.app.ui.settings.SettingsViewModel
 import com.stickbridge.app.ui.setup.SetupScreen
 import com.stickbridge.app.ui.setup.SetupViewModel
 
+import com.stickbridge.app.ui.theme.StickBridgeMotion
+
 object Routes {
     const val SETUP = "setup"
     const val HOME = "home"
@@ -41,10 +43,6 @@ object Routes {
     fun importRoute(link: String = ""): String = "import?link=${Uri.encode(link)}"
     fun editorRoute(packId: String): String = "editor/${Uri.encode(packId)}"
 }
-
-// Material 3 Emphasized easing curve
-private val EmphasizedEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
-private const val NAV_DURATION_MS = 320
 
 @Composable
 fun StickBridgeNav(
@@ -69,30 +67,65 @@ fun StickBridgeNav(
         startDestination = if (startOnSetup) Routes.SETUP else Routes.HOME,
         enterTransition = {
             slideInHorizontally(
-                animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
-                initialOffsetX = { fullWidth -> (fullWidth * 0.2f).toInt() }
-            ) + fadeIn(animationSpec = tween(220, easing = EmphasizedEasing))
+                animationSpec = tween(
+                    durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
+                    easing = StickBridgeMotion.SurfaceEnterEasing
+                ),
+                initialOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() }
+            ) + fadeIn(
+                animationSpec = tween(
+                    durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
+                    easing = StickBridgeMotion.SurfaceEnterEasing
+                )
+            )
         },
         exitTransition = {
             slideOutHorizontally(
-                animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
-                targetOffsetX = { fullWidth -> -(fullWidth * 0.1f).toInt() }
-            ) + fadeOut(animationSpec = tween(180, easing = EmphasizedEasing))
+                animationSpec = tween(
+                    durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
+                    easing = StickBridgeMotion.SurfaceExitEasing
+                ),
+                targetOffsetX = { fullWidth -> -(fullWidth * 0.08f).toInt() }
+            ) + fadeOut(
+                animationSpec = tween(
+                    durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
+                    easing = StickBridgeMotion.SurfaceExitEasing
+                )
+            )
         },
         popEnterTransition = {
             scaleIn(
-                animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
+                animationSpec = tween(
+                    durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
+                    easing = StickBridgeMotion.SurfaceEnterEasing
+                ),
                 initialScale = 0.94f
-            ) + fadeIn(animationSpec = tween(220, easing = EmphasizedEasing))
+            ) + fadeIn(
+                animationSpec = tween(
+                    durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
+                    easing = StickBridgeMotion.SurfaceEnterEasing
+                )
+            )
         },
         popExitTransition = {
             scaleOut(
-                animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
+                animationSpec = tween(
+                    durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
+                    easing = StickBridgeMotion.SurfaceExitEasing
+                ),
                 targetScale = 0.92f
             ) + slideOutHorizontally(
-                animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
-                targetOffsetX = { fullWidth -> (fullWidth * 0.2f).toInt() }
-            ) + fadeOut(animationSpec = tween(200, easing = EmphasizedEasing))
+                animationSpec = tween(
+                    durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
+                    easing = StickBridgeMotion.SurfaceExitEasing
+                ),
+                targetOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() }
+            ) + fadeOut(
+                animationSpec = tween(
+                    durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
+                    easing = StickBridgeMotion.SurfaceExitEasing
+                )
+            )
         }
     ) {
         composable(Routes.SETUP) {

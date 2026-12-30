@@ -1,13 +1,16 @@
 package com.stickbridge.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.stickbridge.app.domain.model.ConversionProgress
+import com.stickbridge.app.ui.theme.StickBridgeMotion
+import com.stickbridge.app.ui.theme.pressScale
 
 /**
  * Circular tonal icon button matching the Stitch Material 3 Expressive top bar style.
@@ -56,11 +62,18 @@ fun CircleIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         modifier = modifier
             .size(40.dp)
+            .pressScale(interactionSource)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                onClick = onClick
+            ),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (enabled) {
@@ -103,22 +116,35 @@ fun PillSegmentedControl(
         ) {
             options.forEachIndexed { index, label ->
                 val isSelected = index == selectedIndex
+                val interactionSource = remember { MutableInteractionSource() }
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    animationSpec = tween(
+                        durationMillis = StickBridgeMotion.STATE_CHANGE_MS,
+                        easing = StickBridgeMotion.StateChangeEasing
+                    ),
+                    label = "pill_bg"
+                )
+                val fgColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(
+                        durationMillis = StickBridgeMotion.STATE_CHANGE_MS,
+                        easing = StickBridgeMotion.StateChangeEasing
+                    ),
+                    label = "pill_fg"
+                )
                 Surface(
                     modifier = Modifier
                         .weight(1f)
+                        .pressScale(interactionSource)
                         .clip(RoundedCornerShape(999.dp))
-                        .clickable { onSelect(index) },
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = LocalIndication.current
+                        ) { onSelect(index) },
                     shape = RoundedCornerShape(999.dp),
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        Color.Transparent
-                    },
-                    contentColor = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    color = bgColor,
+                    contentColor = fgColor
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),

@@ -6,6 +6,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +25,8 @@ import coil.decode.ImageDecoderDecoder
 import com.stickbridge.app.domain.model.AppSettings
 import com.stickbridge.app.domain.model.AppThemeMode
 import com.stickbridge.app.ui.navigation.StickBridgeNav
+import com.stickbridge.app.ui.splash.SplashScreen
+import com.stickbridge.app.ui.theme.StickBridgeMotion
 import com.stickbridge.app.ui.theme.StickBridgeTheme
 import kotlinx.coroutines.flow.first
 
@@ -41,6 +49,8 @@ class MainActivity : ComponentActivity() {
                 )
 
             var startOnSetup by remember { mutableStateOf<Boolean?>(null) }
+            // Skip splash hold when arriving directly via Telegram Share Sheet so sharing feels instant
+            var showSplash by remember { mutableStateOf(pendingSharedLink.isNullOrBlank()) }
             LaunchedEffect(Unit) {
                 val savedSettings = container.settingsStore.settingsFlow.first()
                 val existingPacks = container.repository.allPacksFlow.first()
@@ -54,13 +64,42 @@ class MainActivity : ComponentActivity() {
                 themeMode = settings.themeMode,
                 dynamicColors = settings.dynamicColors
             ) {
-                startOnSetup?.let { showSetup ->
-                    StickBridgeNav(
-                        container = container,
-                        startOnSetup = showSetup,
-                        sharedLink = pendingSharedLink,
-                        onSharedLinkConsumed = { pendingSharedLink = null }
-                    )
+                AnimatedContent(
+                    targetState = showSplash || startOnSetup == null,
+                    transitionSpec = {
+                        (fadeIn(
+                            animationSpec = tween(
+                                durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
+                                easing = StickBridgeMotion.SurfaceEnterEasing
+                            )
+                        ) + scaleIn(
+                            initialScale = 0.96f,
+                            animationSpec = tween(
+                                durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
+                                easing = StickBridgeMotion.SurfaceEnterEasing
+                            )
+                        )) togetherWith fadeOut(
+                            animationSpec = tween(
+                                durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
+                                easing = StickBridgeMotion.SurfaceExitEasing
+                            )
+                        )
+                    },
+                    label = "splash_to_app"
+                ) { isSplashVisible ->
+                    if (isSplashVisible) {
+                        SplashScreen(
+                            isReady = startOnSetup != null,
+                            onFinished = { showSplash = false }
+                        )
+                    } else {
+                        StickBridgeNav(
+                            container = container,
+                            startOnSetup = startOnSetup ?: false,
+                            sharedLink = pendingSharedLink,
+                            onSharedLinkConsumed = { pendingSharedLink = null }
+                        )
+                    }
                 }
             }
         }

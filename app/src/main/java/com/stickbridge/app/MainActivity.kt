@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,8 +27,11 @@ import com.stickbridge.app.domain.model.AppSettings
 import com.stickbridge.app.domain.model.AppThemeMode
 import com.stickbridge.app.ui.navigation.StickBridgeNav
 import com.stickbridge.app.ui.splash.SplashScreen
+import com.stickbridge.app.ui.theme.LocalMotionPrefs
+import com.stickbridge.app.ui.theme.MotionPrefs
 import com.stickbridge.app.ui.theme.StickBridgeMotion
 import com.stickbridge.app.ui.theme.StickBridgeTheme
+import com.stickbridge.app.ui.theme.rememberAnimationsEnabled
 import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
@@ -51,6 +55,20 @@ class MainActivity : ComponentActivity() {
                         oledMode = false
                     )
                 )
+            val systemAnimationsEnabled = rememberAnimationsEnabled()
+            val motionPrefs = remember(
+                settings.idleWaveMotion,
+                settings.expressiveTransitions,
+                settings.hapticFeedback,
+                systemAnimationsEnabled
+            ) {
+                MotionPrefs(
+                    idleWaveMotion = settings.idleWaveMotion,
+                    expressiveTransitions = settings.expressiveTransitions,
+                    hapticFeedback = settings.hapticFeedback,
+                    systemAnimationsEnabled = systemAnimationsEnabled
+                )
+            }
 
             var startOnSetup by remember { mutableStateOf<Boolean?>(null) }
             // Skip splash hold when arriving directly via Telegram Share Sheet so sharing feels instant
@@ -64,46 +82,50 @@ class MainActivity : ComponentActivity() {
                     pendingSharedLink.isNullOrBlank()
             }
 
-            StickBridgeTheme(
-                themeMode = settings.themeMode,
-                dynamicColors = settings.dynamicColors,
-                oledMode = settings.oledMode
-            ) {
-                AnimatedContent(
-                    targetState = showSplash || startOnSetup == null,
-                    transitionSpec = {
-                        (fadeIn(
-                            animationSpec = tween(
-                                durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
-                                easing = StickBridgeMotion.SurfaceEnterEasing
+            CompositionLocalProvider(LocalMotionPrefs provides motionPrefs) {
+                StickBridgeTheme(
+                    themeMode = settings.themeMode,
+                    dynamicColors = settings.dynamicColors,
+                    oledMode = settings.oledMode
+                ) {
+                    AnimatedContent(
+                        targetState = showSplash || startOnSetup == null,
+                        transitionSpec = {
+                            val enterMs = if (motionPrefs.transitionsActive) StickBridgeMotion.SURFACE_ENTER_MS else 0
+                            val exitMs = if (motionPrefs.transitionsActive) StickBridgeMotion.SURFACE_EXIT_MS else 0
+                            (fadeIn(
+                                animationSpec = tween(
+                                    durationMillis = enterMs,
+                                    easing = StickBridgeMotion.SurfaceEnterEasing
+                                )
+                            ) + scaleIn(
+                                initialScale = if (motionPrefs.transitionsActive) 0.96f else 1f,
+                                animationSpec = tween(
+                                    durationMillis = enterMs,
+                                    easing = StickBridgeMotion.SurfaceEnterEasing
+                                )
+                            )) togetherWith fadeOut(
+                                animationSpec = tween(
+                                    durationMillis = exitMs,
+                                    easing = StickBridgeMotion.SurfaceExitEasing
+                                )
                             )
-                        ) + scaleIn(
-                            initialScale = 0.96f,
-                            animationSpec = tween(
-                                durationMillis = StickBridgeMotion.SURFACE_ENTER_MS,
-                                easing = StickBridgeMotion.SurfaceEnterEasing
+                        },
+                        label = "splash_to_app"
+                    ) { isSplashVisible ->
+                        if (isSplashVisible) {
+                            SplashScreen(
+                                isReady = startOnSetup != null,
+                                onFinished = { showSplash = false }
                             )
-                        )) togetherWith fadeOut(
-                            animationSpec = tween(
-                                durationMillis = StickBridgeMotion.SURFACE_EXIT_MS,
-                                easing = StickBridgeMotion.SurfaceExitEasing
+                        } else {
+                            StickBridgeNav(
+                                container = container,
+                                startOnSetup = startOnSetup ?: false,
+                                sharedLink = pendingSharedLink,
+                                onSharedLinkConsumed = { pendingSharedLink = null }
                             )
-                        )
-                    },
-                    label = "splash_to_app"
-                ) { isSplashVisible ->
-                    if (isSplashVisible) {
-                        SplashScreen(
-                            isReady = startOnSetup != null,
-                            onFinished = { showSplash = false }
-                        )
-                    } else {
-                        StickBridgeNav(
-                            container = container,
-                            startOnSetup = startOnSetup ?: false,
-                            sharedLink = pendingSharedLink,
-                            onSharedLinkConsumed = { pendingSharedLink = null }
-                        )
+                        }
                     }
                 }
             }

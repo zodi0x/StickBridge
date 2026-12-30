@@ -2,6 +2,13 @@ package com.stickbridge.app.ui.home
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -31,7 +38,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +62,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,7 +80,10 @@ import com.stickbridge.app.ui.components.CircleIconButton
 import com.stickbridge.app.ui.components.EmptyStateCard
 import com.stickbridge.app.ui.components.PackTypeBadge
 import com.stickbridge.app.ui.components.StatusBadge
+import com.stickbridge.app.ui.components.StickBridgeAppIcon
 import com.stickbridge.app.ui.components.StickerPreview
+import com.stickbridge.app.ui.theme.LocalMotionPrefs
+import com.stickbridge.app.ui.theme.StickBridgeMotion
 import com.stickbridge.app.whatsapp.WhatsAppAddResult
 import com.stickbridge.app.whatsapp.WhatsAppHelper
 import com.stickbridge.app.whatsapp.WhatsAppTarget
@@ -85,10 +99,40 @@ fun HomeScreen(
     val progressMap by viewModel.conversionProgress.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val motion = LocalMotionPrefs.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
 
     var packToDelete by remember { mutableStateOf<StickerPack?>(null) }
     var activeWhatsAppPackId by remember { mutableStateOf<String?>(null) }
     var whatsAppErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Ambient idle animations gated by user's Idle Wave Motion toggle
+    val infinite = if (motion.wavesActive) rememberInfiniteTransition(label = "home_idle") else null
+    val fabScale = if (infinite != null) {
+        val v by infinite.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.03f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "fab_breathe"
+        )
+        v
+    } else 1f
+    val brandPulsePx = if (infinite != null) {
+        val v by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = with(density) { 2.dp.toPx() },
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "brand_pulse"
+        )
+        v
+    } else 0f
 
     // Re-verify real WhatsApp whitelist status whenever returning to the app
     DisposableEffect(lifecycleOwner) {
@@ -127,7 +171,14 @@ fun HomeScreen(
     Scaffold(
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = onImportClick,
+                onClick = {
+                    if (motion.hapticFeedback) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onImportClick()
+                },
+                modifier = Modifier.graphicsLayer {
+                    scaleX = fabScale
+                    scaleY = fabScale
+                },
                 shape = RoundedCornerShape(18.dp),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -150,7 +201,7 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Brand pill + Settings gear header matching Stitch
+            // Brand pill with authentic StickBridgeAppIcon + Settings gear header matching Stitch v3
             item(span = { GridItemSpan(2) }) {
                 Column(modifier = Modifier.padding(bottom = 8.dp)) {
                     Row(
@@ -163,15 +214,16 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.surfaceContainerLow
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapHoriz,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                StickBridgeAppIcon(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .graphicsLayer {
+                                            translationX = brandPulsePx
+                                        }
                                 )
                                 Text(
                                     text = "StickBridge",
@@ -222,10 +274,36 @@ fun HomeScreen(
                     )
                 }
             } else {
-                items(packs, key = { it.identifier }) { pack ->
+                itemsIndexed(packs, key = { _, pack -> pack.identifier }) { index, pack ->
+                    val enterProgress = remember(pack.identifier) {
+                        Animatable(if (motion.transitionsActive) 0f else 1f)
+                    }
+                    LaunchedEffect(pack.identifier, motion.transitionsActive) {
+                        if (motion.transitionsActive && enterProgress.value < 1f) {
+                            enterProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = StickBridgeMotion.CARD_SPRING_IN_MS,
+                                    delayMillis = 40 + (index.coerceAtMost(5) * 60),
+                                    easing = StickBridgeMotion.SurfaceEnterEasing
+                                )
+                            )
+                        } else {
+                            enterProgress.snapTo(1f)
+                        }
+                    }
+                    val shiftPx = with(density) { 14.dp.toPx() }
                     PackGridCard(
                         pack = pack,
                         progress = progressMap[pack.identifier],
+                        modifier = Modifier.graphicsLayer {
+                            val p = enterProgress.value
+                            alpha = p
+                            translationY = shiftPx * (1f - p)
+                            val s = 0.97f + (0.03f * p)
+                            scaleX = s
+                            scaleY = s
+                        },
                         onClick = { onOpenPack(pack.identifier) },
                         onDelete = { packToDelete = pack },
                         onQuickAdd = { target ->
@@ -293,7 +371,8 @@ private fun PackGridCard(
     progress: ConversionProgress?,
     onClick: () -> Unit,
     onDelete: () -> Unit,
-    onQuickAdd: (WhatsAppTarget) -> Unit
+    onQuickAdd: (WhatsAppTarget) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -304,7 +383,7 @@ private fun PackGridCard(
     }
 
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),

@@ -5,6 +5,9 @@ import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,9 +76,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -94,6 +100,8 @@ import com.stickbridge.app.ui.components.PackTypeBadge
 import com.stickbridge.app.ui.components.ShimmerBox
 import com.stickbridge.app.ui.components.StatusBadge
 import com.stickbridge.app.ui.components.StickerPreview
+import com.stickbridge.app.ui.theme.LocalMotionPrefs
+import com.stickbridge.app.ui.theme.StickBridgeMotion
 import com.stickbridge.app.whatsapp.WhatsAppAddResult
 import com.stickbridge.app.whatsapp.WhatsAppHelper
 import com.stickbridge.app.whatsapp.WhatsAppTarget
@@ -116,6 +124,8 @@ fun PackEditorScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val motion = LocalMotionPrefs.current
+    val haptic = LocalHapticFeedback.current
 
     var showWhatsAppSheet by remember { mutableStateOf(false) }
     var whatsAppErrorMessage by remember { mutableStateOf<String?>(null) }
@@ -208,7 +218,10 @@ fun PackEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
-                        onClick = { viewModel.startConversion(context) },
+                        onClick = {
+                            if (motion.hapticFeedback) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.startConversion(context)
+                        },
                         enabled = progress?.isRunning != true &&
                             previewProgress?.isLoading != true &&
                             currentPack.selectedCount >= PackChunker.MIN_STICKERS_PER_PACK &&
@@ -230,7 +243,10 @@ fun PackEditorScreen(
                         )
                     }
                     Button(
-                        onClick = { showWhatsAppSheet = true },
+                        onClick = {
+                            if (motion.hapticFeedback) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showWhatsAppSheet = true
+                        },
                         enabled = currentPack.isReadyForWhatsApp && progress?.isRunning != true,
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
@@ -330,6 +346,8 @@ fun PackEditorScreen(
         val allSelected = sortedStickers.isNotEmpty() && sortedStickers.all { it.isSelected }
 
         var draggingIndex by remember { mutableIntStateOf(-1) }
+        var hoverTargetIndex by remember { mutableIntStateOf(-1) }
+        var settlingStickerId by remember { mutableStateOf<String?>(null) }
         var dragOffsetX by remember { mutableFloatStateOf(0f) }
         var dragOffsetY by remember { mutableFloatStateOf(0f) }
         val cellThresholdPx = with(LocalDensity.current) { 104.dp.toPx() }
@@ -550,12 +568,48 @@ fun PackEditorScreen(
                 key = { _, item -> item.id }
             ) { index, item ->
                 val isDragging = draggingIndex == index
+                val isDropTarget = hoverTargetIndex == index && !isDragging
+                val isSettling = settlingStickerId == item.id
+
+                val targetScale by animateFloatAsState(
+                    targetValue = if (isDropTarget && motion.transitionsActive) 0.93f else 1f,
+                    animationSpec = tween(
+                        durationMillis = if (motion.transitionsActive) 240 else 0,
+                        easing = StickBridgeMotion.StateChangeEasing
+                    ),
+                    label = "drop_target_scale"
+                )
+                val settleScale = remember { Animatable(1f) }
+                LaunchedEffect(isSettling, motion.transitionsActive) {
+                    if (isSettling && motion.transitionsActive) {
+                        settleScale.snapTo(0.93f)
+                        settleScale.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = StickBridgeMotion.TILE_SETTLE_MS,
+                                easing = StickBridgeMotion.SpringOvershootEasing
+                            )
+                        )
+                        if (settlingStickerId == item.id) {
+                            settlingStickerId = null
+                        }
+                    } else if (isSettling) {
+                        settleScale.snapTo(1f)
+                        settlingStickerId = null
+                    }
+                }
+
                 StickerEditorTile(
                     item = item,
                     index = index,
                     isDragging = isDragging,
                     modifier = Modifier
                         .zIndex(if (isDragging) 10f else 0f)
+                        .graphicsLayer {
+                            val s = if (isDragging) 1f else targetScale * settleScale.value
+                            scaleX = s
+                            scaleY = s
+                        }
                         .offset {
                             if (isDragging) {
                                 IntOffset(dragOffsetX.roundToInt(), dragOffsetY.roundToInt())
@@ -566,17 +620,27 @@ fun PackEditorScreen(
                         .pointerInput(item.id, sortedStickers.size) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
+                                    if (motion.hapticFeedback) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
                                     draggingIndex = index
+                                    hoverTargetIndex = index
                                     dragOffsetX = 0f
                                     dragOffsetY = 0f
                                 },
                                 onDragEnd = {
+                                    val droppedId = sortedStickers.getOrNull(draggingIndex)?.id
                                     draggingIndex = -1
+                                    hoverTargetIndex = -1
                                     dragOffsetX = 0f
                                     dragOffsetY = 0f
+                                    if (droppedId != null) {
+                                        settlingStickerId = droppedId
+                                    }
                                 },
                                 onDragCancel = {
                                     draggingIndex = -1
+                                    hoverTargetIndex = -1
                                     dragOffsetX = 0f
                                     dragOffsetY = 0f
                                 },
@@ -588,7 +652,11 @@ fun PackEditorScreen(
                                     val rowShift = (dragOffsetY / cellThresholdPx).roundToInt()
                                     val target = (draggingIndex + colShift + rowShift * 3)
                                         .coerceIn(0, sortedStickers.lastIndex)
+                                    hoverTargetIndex = target
                                     if (target != draggingIndex && draggingIndex >= 0) {
+                                        if (motion.hapticFeedback) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
                                         viewModel.moveSticker(draggingIndex, target)
                                         draggingIndex = target
                                         dragOffsetX = 0f
@@ -597,7 +665,12 @@ fun PackEditorScreen(
                                 }
                             )
                         },
-                    onToggleSelect = { viewModel.toggleSelect(item.id) },
+                    onToggleSelect = {
+                        if (motion.hapticFeedback) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        viewModel.toggleSelect(item.id)
+                    },
                     onRemove = { viewModel.removeSticker(item.id) },
                     onPreviewAnimated = {
                         activePreviewSticker = item

@@ -1,6 +1,13 @@
 package com.stickbridge.app.ui.settings
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,11 +29,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Visibility
@@ -57,7 +66,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -70,6 +82,8 @@ import com.stickbridge.app.domain.model.LogLevel
 import com.stickbridge.app.ui.components.CircleIconButton
 import com.stickbridge.app.ui.components.PillSegmentedControl
 import com.stickbridge.app.ui.components.StatusBadge
+import com.stickbridge.app.ui.theme.LocalMotionPrefs
+import com.stickbridge.app.ui.theme.StickBridgeMotion
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,11 +101,24 @@ fun SettingsScreen(
     val tokenStatus by viewModel.tokenStatus.collectAsStateWithLifecycle()
     val isVerifying by viewModel.isVerifying.collectAsStateWithLifecycle()
     val logs by viewModel.logs.collectAsStateWithLifecycle()
+    val motion = LocalMotionPrefs.current
+    val haptic = LocalHapticFeedback.current
 
     var tokenDraft by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
     var publisherDraft by remember(settings.defaultPublisher) { mutableStateOf(settings.defaultPublisher) }
     var showLogsSheet by remember { mutableStateOf(false) }
+
+    // Stitch v3 accordion states: Motion open by default; Bot Token & Storage collapsed by default
+    var motionExpanded by remember { mutableStateOf(true) }
+    var botExpanded by remember { mutableStateOf(false) }
+    var storageExpanded by remember { mutableStateOf(false) }
+
+    fun pulseHaptic() {
+        if (motion.hapticFeedback) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
 
     Scaffold { innerPadding ->
         Column(
@@ -102,7 +129,7 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Header matching Stitch: circular back + Settings + circular info icon
+            // Header matching Stitch v3: circular back + Settings + circular info icon
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -128,7 +155,7 @@ fun SettingsScreen(
                 )
             }
 
-            // Appearance card
+            // Group 1: Appearance (always expanded)
             Card(
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
@@ -152,57 +179,34 @@ fun SettingsScreen(
                         PillSegmentedControl(
                             options = AppThemeMode.entries.map { it.label },
                             selectedIndex = AppThemeMode.entries.indexOf(settings.themeMode),
-                            onSelect = { idx -> viewModel.setThemeMode(AppThemeMode.entries[idx]) }
+                            onSelect = { idx ->
+                                pulseHaptic()
+                                viewModel.setThemeMode(AppThemeMode.entries[idx])
+                            }
                         )
                     }
 
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Material You",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = "Dynamic colors from Android wallpaper",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        SettingsSwitchRow(
+                            title = "Material You",
+                            subtitle = "Dynamic colors from Android wallpaper",
+                            checked = settings.dynamicColors,
+                            onCheckedChange = {
+                                pulseHaptic()
+                                viewModel.setDynamicColors(it)
                             }
-                            Switch(
-                                checked = settings.dynamicColors,
-                                onCheckedChange = viewModel::setDynamicColors
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "OLED Mode",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Use pure black (#000000) background in dark theme",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.oledMode,
-                            onCheckedChange = viewModel::setOledMode
                         )
                     }
+
+                    SettingsSwitchRow(
+                        title = "OLED Black",
+                        subtitle = "True #000000 surfaces for AMOLED screens",
+                        checked = settings.oledMode,
+                        onCheckedChange = {
+                            pulseHaptic()
+                            viewModel.setOledMode(it)
+                        }
+                    )
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -234,40 +238,77 @@ fun SettingsScreen(
                 }
             }
 
-            // Telegram Bot Token card
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            // Group 2: Expandable Interface & Motion (expanded by default)
+            AccordionSettingsCard(
+                icon = Icons.Rounded.Animation,
+                title = "Interface & Motion",
+                tint = MaterialTheme.colorScheme.primary,
+                expanded = motionExpanded,
+                onToggle = {
+                    pulseHaptic()
+                    motionExpanded = !motionExpanded
+                },
+                animationsEnabled = motion.transitionsActive
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        SectionHeader(
-                            icon = Icons.Rounded.SmartToy,
-                            title = "Telegram Bot Token",
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                        StatusBadge(
-                            label = if (hasToken) "Verified" else "Not set",
-                            containerColor = if (hasToken) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            contentColor = if (hasToken) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    SettingsSwitchRow(
+                        title = "Idle Wave Motion",
+                        subtitle = "Ambient waves & floating sticker previews",
+                        checked = settings.idleWaveMotion,
+                        onCheckedChange = {
+                            pulseHaptic()
+                            viewModel.setIdleWaveMotion(it)
+                        }
+                    )
+                    SettingsSwitchRow(
+                        title = "Expressive Transitions",
+                        subtitle = "Spring physics for cards & bottom sheets",
+                        checked = settings.expressiveTransitions,
+                        onCheckedChange = {
+                            pulseHaptic()
+                            viewModel.setExpressiveTransitions(it)
+                        }
+                    )
+                    SettingsSwitchRow(
+                        title = "Haptic Feedback",
+                        subtitle = "Tactile response on sticker tap & export",
+                        checked = settings.hapticFeedback,
+                        onCheckedChange = {
+                            viewModel.setHapticFeedback(it)
+                            if (it) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    )
+                }
+            }
 
+            // Group 3: Expandable Telegram Bot Token (collapsed by default)
+            AccordionSettingsCard(
+                icon = Icons.Rounded.SmartToy,
+                title = "Telegram Bot Token",
+                tint = MaterialTheme.colorScheme.secondary,
+                expanded = botExpanded,
+                onToggle = {
+                    pulseHaptic()
+                    botExpanded = !botExpanded
+                },
+                animationsEnabled = motion.transitionsActive,
+                trailing = {
+                    StatusBadge(
+                        label = if (hasToken) "Verified" else "Not set",
+                        containerColor = if (hasToken) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        contentColor = if (hasToken) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = tokenDraft,
                         onValueChange = { tokenDraft = it },
@@ -333,27 +374,37 @@ fun SettingsScreen(
                                 contentPadding = PaddingValues(horizontal = 14.dp),
                                 modifier = Modifier.height(48.dp)
                             ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove token", modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove token",
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Storage & Diagnostics card
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    SectionHeader(
-                        icon = Icons.Rounded.BugReport,
-                        title = "Storage & Diagnostics",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+            // Group 4: Expandable Storage & Diagnostics (collapsed by default)
+            AccordionSettingsCard(
+                icon = Icons.Rounded.Storage,
+                title = "Storage & Diagnostics",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                expanded = storageExpanded,
+                onToggle = {
+                    pulseHaptic()
+                    storageExpanded = !storageExpanded
+                },
+                animationsEnabled = motion.transitionsActive,
+                trailing = {
+                    Text(
+                        text = formatBytes(cacheBytes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -372,7 +423,10 @@ fun SettingsScreen(
                             )
                         }
                         Button(
-                            onClick = viewModel::clearCache,
+                            onClick = {
+                                pulseHaptic()
+                                viewModel.clearCache()
+                            },
                             shape = RoundedCornerShape(999.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -479,6 +533,126 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AccordionSettingsCard(
+    icon: ImageVector,
+    title: String,
+    tint: Color,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    animationsEnabled: Boolean,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 0f else -90f,
+        animationSpec = tween(
+            durationMillis = if (animationsEnabled) StickBridgeMotion.ACCORDION_CHEVRON_MS else 0,
+            easing = StickBridgeMotion.StateChangeEasing
+        ),
+        label = "accordion_chevron"
+    )
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                SectionHeader(icon = icon, title = title, tint = tint)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (trailing != null) {
+                        trailing()
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer { rotationZ = chevronRotation }
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = if (animationsEnabled) {
+                    expandVertically(
+                        animationSpec = tween(
+                            durationMillis = StickBridgeMotion.ACCORDION_EXPAND_MS,
+                            easing = StickBridgeMotion.StateChangeEasing
+                        )
+                    ) + fadeIn(tween(durationMillis = 220))
+                } else {
+                    expandVertically(tween(0))
+                },
+                exit = if (animationsEnabled) {
+                    shrinkVertically(
+                        animationSpec = tween(
+                            durationMillis = StickBridgeMotion.ACCORDION_EXPAND_MS,
+                            easing = StickBridgeMotion.StateChangeEasing
+                        )
+                    ) + fadeOut(tween(durationMillis = 160))
+                } else {
+                    shrinkVertically(tween(0))
+                }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
     }
 }
 

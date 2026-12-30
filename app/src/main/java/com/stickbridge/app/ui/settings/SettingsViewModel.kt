@@ -55,6 +55,18 @@ class SettingsViewModel(
         viewModelScope.launch { settingsStore.setOledMode(enabled) }
     }
 
+    fun setIdleWaveMotion(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setIdleWaveMotion(enabled) }
+    }
+
+    fun setExpressiveTransitions(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setExpressiveTransitions(enabled) }
+    }
+
+    fun setHapticFeedback(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setHapticFeedback(enabled) }
+    }
+
     fun setDefaultPublisher(publisher: String) {
         viewModelScope.launch { settingsStore.setDefaultPublisher(publisher) }
     }

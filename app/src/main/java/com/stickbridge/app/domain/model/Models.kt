@@ -100,6 +100,9 @@ data class AppSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val dynamicColors: Boolean = true,
     val oledMode: Boolean = false,
+    val idleWaveMotion: Boolean = true,
+    val expressiveTransitions: Boolean = true,
+    val hapticFeedback: Boolean = true,
     val defaultPublisher: String = "StickBridge",
     val defaultWhatsAppPackage: String = "com.whatsapp",
     val hasCompletedOnboarding: Boolean = false

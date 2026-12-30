@@ -1,6 +1,12 @@
 package com.stickbridge.app.ui.setup
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -60,13 +66,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stickbridge.app.ui.components.GlidingWave
 import com.stickbridge.app.ui.components.StatusBadge
+import com.stickbridge.app.ui.theme.LocalMotionPrefs
 import com.stickbridge.app.whatsapp.WhatsAppTarget
 
 @Composable
@@ -189,13 +199,70 @@ fun SetupScreen(
 
 @Composable
 private fun WelcomeStep() {
+    val motion = LocalMotionPrefs.current
+    val density = LocalDensity.current
+    val infinite = if (motion.wavesActive) rememberInfiniteTransition(label = "setup_welcome") else null
+
+    val bobPx = with(density) { -5.dp.toPx() }
+    val bob1 = if (infinite != null) {
+        val v by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = bobPx,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+                initialStartOffset = StartOffset(0)
+            ),
+            label = "tile_bob_1"
+        )
+        v
+    } else 0f
+    val bob2 = if (infinite != null) {
+        val v by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = bobPx,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+                initialStartOffset = StartOffset(600)
+            ),
+            label = "tile_bob_2"
+        )
+        v
+    } else 0f
+    val bob3 = if (infinite != null) {
+        val v by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = bobPx,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+                initialStartOffset = StartOffset(1200)
+            ),
+            label = "tile_bob_3"
+        )
+        v
+    } else 0f
+    val arrowShiftPx = if (infinite != null) {
+        val v by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = with(density) { 3.dp.toPx() },
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "arrow_flow"
+        )
+        v
+    } else 0f
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Visual showcase card matching Stitch
+        // Visual showcase card with gliding wave and bobbing preview tiles matching Stitch v3
         Card(
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(
@@ -203,48 +270,78 @@ private fun WelcomeStep() {
             ),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ShowcaseStickerTile(emoji = "😺", highlighted = false, modifier = Modifier.weight(1f))
-                    ShowcaseStickerTile(emoji = "🐸", highlighted = true, modifier = Modifier.weight(1f))
-                    ShowcaseStickerTile(emoji = "🐶", highlighted = false, modifier = Modifier.weight(1f))
-                }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+            Box(modifier = Modifier.fillMaxWidth()) {
+                GlidingWave(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .align(Alignment.BottomCenter),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                    active = motion.wavesActive
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "Telegram",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.secondary,
-                            fontWeight = FontWeight.SemiBold
+                        ShowcaseStickerTile(
+                            emoji = "😺",
+                            highlighted = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .graphicsLayer { translationY = bob1 }
                         )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                        ShowcaseStickerTile(
+                            emoji = "🐸",
+                            highlighted = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .graphicsLayer { translationY = bob2 }
                         )
-                        Text(
-                            text = "WhatsApp",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
+                        ShowcaseStickerTile(
+                            emoji = "🐶",
+                            highlighted = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .graphicsLayer { translationY = bob3 }
                         )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Telegram",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.secondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer { translationX = arrowShiftPx },
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "WhatsApp",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -299,7 +396,7 @@ private fun BotTokenStep(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         StatusBadge(
-            label = "Step 2 of 3 • Optional",
+            label = "Step 2 of 3",
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer
         )
@@ -309,7 +406,7 @@ private fun BotTokenStep(
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Telegram requires a free @BotFather token to import sticker packs and use Bot Inbox. You can also add it later in Settings.",
+            text = "Add your Telegram Bot API token to fetch sticker packs, unlock Bot Inbox forwarding, and download animated .tgs stickers.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

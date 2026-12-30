@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,9 +41,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,6 +57,133 @@ import androidx.compose.ui.unit.dp
 import com.stickbridge.app.domain.model.ConversionProgress
 import com.stickbridge.app.ui.theme.StickBridgeMotion
 import com.stickbridge.app.ui.theme.pressScale
+
+/**
+ * Vector-crisp StickBridge app icon matching `ic_launcher_background.xml` + `ic_launcher_foreground.xml`.
+ * Scales cleanly from 18.dp brand pills up to 80.dp splash emblems without bitmap blur.
+ */
+@Composable
+fun StickBridgeAppIcon(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cornerPx = size.minDimension * 0.24f
+
+        // Background teal rounded square (#0E7C6B)
+        drawRoundRect(
+            color = Color(0xFF0E7C6B),
+            topLeft = Offset.Zero,
+            size = Size(w, h),
+            cornerRadius = CornerRadius(cornerPx, cornerPx)
+        )
+
+        // Foreground mark drawn in the original 108x108 launcher viewport, scaled tightly
+        val s = size.minDimension / 84f
+        val tx = (w - 108f * s) / 2f
+        val ty = (h - 108f * s) / 2f
+
+        withTransform({
+            translate(left = tx, top = ty)
+            scale(scaleX = s, scaleY = s, pivot = Offset.Zero)
+        }) {
+            // Left rounded sticker tile (Telegram)
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(20f, 36f),
+                size = Size(40f, 40f),
+                cornerRadius = CornerRadius(8f, 8f)
+            )
+            // Right overlapping sticker tile (WhatsApp)
+            drawRoundRect(
+                color = Color(0xFFB2F5EA),
+                topLeft = Offset(48f, 32f),
+                size = Size(40f, 40f),
+                cornerRadius = CornerRadius(8f, 8f)
+            )
+            // Bridge arrow (exact path from ic_launcher_foreground.xml)
+            val arrow = Path().apply {
+                moveTo(42f, 52f)
+                lineTo(60f, 52f)
+                lineTo(55f, 47f)
+                lineTo(58f, 44f)
+                lineTo(68f, 54f)
+                lineTo(58f, 64f)
+                lineTo(55f, 61f)
+                lineTo(60f, 56f)
+                lineTo(42f, 56f)
+                close()
+            }
+            drawPath(path = arrow, color = Color(0xFF0E7C6B))
+        }
+    }
+}
+
+/**
+ * Ambient horizontally gliding sine-like wave matching Stitch v3's `wave-glide` / `wave-drift` SVG layer.
+ */
+@Composable
+fun GlidingWave(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+    strokeWidthDp: Float = 0f,
+    active: Boolean = true
+) {
+    val phase = if (active) {
+        val transition = rememberInfiniteTransition(label = "gliding_wave")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = StickBridgeMotion.WAVE_DURATION_MS,
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave_phase"
+        )
+        value
+    } else {
+        0f
+    }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val period = w / 2f
+        val shift = phase * period
+        val midY = h * 0.55f
+        val amp = h * 0.42f
+
+        val path = Path()
+        // Start two periods left so gliding right stays completely seamless
+        var x = -period * 2f + shift
+        path.moveTo(x, midY)
+        while (x < w + period * 2f) {
+            path.cubicTo(
+                x + period * 0.5f, midY + amp,
+                x + period * 0.5f, midY - amp,
+                x + period, midY
+            )
+            x += period
+        }
+
+        if (strokeWidthDp > 0f) {
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = strokeWidthDp.dp.toPx(), cap = StrokeCap.Round)
+            )
+        } else {
+            path.lineTo(w + period * 2f, h)
+            path.lineTo(-period * 2f, h)
+            path.close()
+            drawPath(path = path, color = color)
+        }
+    }
+}
 
 /**
  * Circular tonal icon button matching the Stitch Material 3 Expressive top bar style.

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.stickbridge.app.BuildConfig
 import com.stickbridge.app.ui.components.CircleIconButton
 import com.stickbridge.app.ui.components.StatusBadge
+import com.stickbridge.app.ui.components.StickBridgeAppIcon
 
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
@@ -93,20 +93,11 @@ fun AboutScreen(onBack: () -> Unit) {
                         .padding(horizontal = 24.dp, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Surface(
-                        modifier = Modifier.size(68.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.SwapHoriz,
-                                contentDescription = null,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                    }
+                    StickBridgeAppIcon(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                    )
 
                     Spacer(Modifier.height(16.dp))
 

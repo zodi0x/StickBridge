@@ -6,6 +6,11 @@ enum class AppThemeMode(val label: String) {
     DARK("Dark")
 }
 
+enum class AppUiStyle(val label: String) {
+    MATERIAL3("Material 3"),
+    MIUIX("Miuix")
+}
+
 enum class StickerFormat {
     STATIC,
     TGS,
@@ -98,6 +103,7 @@ data class LogEntry(
 
 data class AppSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val uiStyle: AppUiStyle = AppUiStyle.MATERIAL3,
     val dynamicColors: Boolean = false,
     val defaultPublisher: String = "StickBridge",
     val defaultWhatsAppPackage: String = "com.whatsapp",

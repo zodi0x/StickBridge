@@ -101,3 +101,13 @@ data class AppSettings(
     val dynamicColors: Boolean = true,
     val defaultPublisher: String = "StickBridge"
 )
+
+data class PreviewLoadProgress(
+    val packIdentifier: String,
+    val current: Int = 0,
+    val total: Int = 0,
+    val isLoading: Boolean = false
+) {
+    val fraction: Float
+        get() = if (total <= 0) 0f else (current.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+}

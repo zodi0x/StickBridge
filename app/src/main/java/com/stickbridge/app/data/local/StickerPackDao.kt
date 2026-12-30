@@ -47,4 +47,13 @@ interface StickerPackDao {
 
     @Query("UPDATE sticker_packs SET isAddedToWhatsApp = :added, updatedAt = :updatedAt WHERE identifier = :identifier")
     suspend fun setAddedToWhatsApp(identifier: String, added: Boolean, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE stickers SET thumbnailFileId = :thumbnailFileId WHERE id = :id")
+    suspend fun updateThumbnailFileId(id: String, thumbnailFileId: String?)
+
+    @Query("UPDATE stickers SET thumbnailFilePath = :thumbnailFilePath WHERE id = :id")
+    suspend fun updateThumbnailFilePath(id: String, thumbnailFilePath: String)
+
+    @Query("UPDATE stickers SET sourceFilePath = :sourceFilePath WHERE id = :id")
+    suspend fun updateSourceFilePath(id: String, sourceFilePath: String)
 }

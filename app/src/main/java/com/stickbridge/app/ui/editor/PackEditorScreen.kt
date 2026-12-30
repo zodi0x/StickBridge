@@ -1,6 +1,8 @@
 package com.stickbridge.app.ui.editor
 
+import android.net.Uri
 import android.widget.Toast
+import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -35,16 +37,21 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -76,12 +83,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stickbridge.app.domain.model.PackChunker
+import com.stickbridge.app.domain.model.StickerFormat
 import com.stickbridge.app.domain.model.StickerItem
 import com.stickbridge.app.ui.components.ConversionProgressCard
 import com.stickbridge.app.ui.components.PackTypeBadge
@@ -103,13 +112,17 @@ fun PackEditorScreen(
 ) {
     val pack by viewModel.pack.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
+    val previewProgress by viewModel.previewProgress.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val previewModalFile by viewModel.previewModalFile.collectAsStateWithLifecycle()
+    val previewModalLoading by viewModel.previewModalLoading.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var showWhatsAppSheet by remember { mutableStateOf(false) }
     var whatsAppErrorMessage by remember { mutableStateOf<String?>(null) }
+    var activePreviewSticker by remember { mutableStateOf<StickerItem?>(null) }
 
     // Keep "In WhatsApp" status accurate whenever returning from WhatsApp
     DisposableEffect(lifecycleOwner) {
@@ -225,6 +238,7 @@ fun PackEditorScreen(
                     FilledTonalButton(
                         onClick = { viewModel.startConversion(context) },
                         enabled = progress?.isRunning != true &&
+                            previewProgress?.isLoading != true &&
                             currentPack.selectedCount >= PackChunker.MIN_STICKERS_PER_PACK &&
                             !currentPack.needsChunking,
                         modifier = Modifier.weight(1f)
@@ -262,9 +276,58 @@ fun PackEditorScreen(
             return@Scaffold
         }
 
+        // Dedicated loading screen while initial sticker previews/thumbnails download
+        val loadingPreviews = previewProgress
+        if (loadingPreviews != null && loadingPreviews.isLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                        Text(
+                            text = "Loading sticker previews...",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        LinearProgressIndicator(
+                            progress = { loadingPreviews.fraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                        )
+                        Text(
+                            text = "${loadingPreviews.current} / ${loadingPreviews.total} loaded",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            return@Scaffold
+        }
+
         val sortedStickers = remember(currentPack.stickers) {
             currentPack.stickers.sortedBy { it.position }
         }
+        val allSelected = sortedStickers.isNotEmpty() && sortedStickers.all { it.isSelected }
 
         var draggingIndex by remember { mutableIntStateOf(-1) }
         var dragOffsetX by remember { mutableFloatStateOf(0f) }
@@ -384,14 +447,37 @@ fun PackEditorScreen(
                 }
             }
 
-            // Helper hint
+            // Helper hint + Select All / Deselect All button
             item(span = { GridItemSpan(3) }) {
-                Text(
-                    text = "Tap to select/deselect • Long-press & drag to reorder",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Tap to toggle • Long-press to reorder",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { viewModel.setAllSelected(!allSelected) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (allSelected) "Deselect All" else "Select All",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
             }
 
             // Sticker grid with drag-and-drop reorder
@@ -448,7 +534,11 @@ fun PackEditorScreen(
                             )
                         },
                     onToggleSelect = { viewModel.toggleSelect(item.id) },
-                    onRemove = { viewModel.removeSticker(item.id) }
+                    onRemove = { viewModel.removeSticker(item.id) },
+                    onPreviewAnimated = {
+                        activePreviewSticker = item
+                        viewModel.openLivePreview(item)
+                    }
                 )
             }
         }
@@ -490,6 +580,65 @@ fun PackEditorScreen(
         }
     }
 
+    activePreviewSticker?.let { previewItem ->
+        AlertDialog(
+            onDismissRequest = {
+                activePreviewSticker = null
+                viewModel.closeLivePreview()
+            },
+            title = {
+                Text("Animated Preview ${previewItem.emojis.firstOrNull().orEmpty()}")
+            },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        previewModalLoading -> CircularProgressIndicator()
+                        previewModalFile != null && previewItem.format == StickerFormat.WEBM -> {
+                            val file = previewModalFile!!
+                            AndroidView(
+                                factory = { ctx ->
+                                    VideoView(ctx).apply {
+                                        setVideoURI(Uri.fromFile(file))
+                                        setOnPreparedListener { mp ->
+                                            mp.isLooping = true
+                                            mp.setVolume(0f, 0f)
+                                            start()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        else -> StickerPreview(
+                            item = previewItem,
+                            contentDescription = "Animated preview",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        activePreviewSticker = null
+                        viewModel.closeLivePreview()
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
     whatsAppErrorMessage?.let { err ->
         AlertDialog(
             onDismissRequest = { whatsAppErrorMessage = null },
@@ -511,7 +660,8 @@ private fun StickerEditorTile(
     isDragging: Boolean,
     modifier: Modifier = Modifier,
     onToggleSelect: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onPreviewAnimated: () -> Unit
 ) {
     val borderStroke = when {
         isDragging -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
@@ -582,7 +732,7 @@ private fun StickerEditorTile(
                 )
             }
 
-            // Bottom-left emoji + error indicator
+            // Bottom-left small emoji pill + error indicator
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -610,22 +760,34 @@ private fun StickerEditorTile(
                 }
             }
 
-            // Subtle format tag on bottom-right for animated stickers that haven't been converted yet
+            // Tappable live animation preview pill on unconverted animated stickers
             if (item.isAnimated && !item.isConverted) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(6.dp),
+                        .padding(6.dp)
+                        .clickable(onClick = onPreviewAnimated),
                     shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                 ) {
-                    Text(
-                        text = "ANIM",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Preview animation",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "ANIM",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }

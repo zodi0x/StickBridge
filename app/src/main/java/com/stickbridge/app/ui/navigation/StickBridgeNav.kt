@@ -1,6 +1,14 @@
 package com.stickbridge.app.ui.navigation
 
 import android.net.Uri
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -29,6 +37,10 @@ object Routes {
     fun editorRoute(packId: String): String = "editor/${Uri.encode(packId)}"
 }
 
+// Material 3 Emphasized easing curve
+private val EmphasizedEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+private const val NAV_DURATION_MS = 320
+
 @Composable
 fun StickBridgeNav(
     container: AppContainer,
@@ -48,7 +60,34 @@ fun StickBridgeNav(
 
     NavHost(
         navController = navController,
-        startDestination = Routes.HOME
+        startDestination = Routes.HOME,
+        enterTransition = {
+            slideInHorizontally(
+                animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
+                initialOffsetX = { fullWidth -> (fullWidth * 0.2f).toInt() }
+            ) + fadeIn(animationSpec = tween(220, easing = EmphasizedEasing))
+        },
+        exitTransition = {
+            slideOutHorizontally(
+                animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
+                targetOffsetX = { fullWidth -> -(fullWidth * 0.1f).toInt() }
+            ) + fadeOut(animationSpec = tween(180, easing = EmphasizedEasing))
+        },
+        popEnterTransition = {
+            scaleIn(
+                animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
+                initialScale = 0.94f
+            ) + fadeIn(animationSpec = tween(220, easing = EmphasizedEasing))
+        },
+        popExitTransition = {
+            scaleOut(
+                animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
+                targetScale = 0.92f
+            ) + slideOutHorizontally(
+                animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
+                targetOffsetX = { fullWidth -> (fullWidth * 0.2f).toInt() }
+            ) + fadeOut(animationSpec = tween(200, easing = EmphasizedEasing))
+        }
     ) {
         composable(Routes.HOME) {
             val vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory(container.repository))

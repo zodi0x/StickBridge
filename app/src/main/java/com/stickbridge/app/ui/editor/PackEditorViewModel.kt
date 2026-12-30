@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.stickbridge.app.converter.ConversionWorker
 import com.stickbridge.app.data.repository.StickerRepository
 import com.stickbridge.app.domain.model.ConversionProgress
+import com.stickbridge.app.domain.model.PreviewLoadProgress
+import com.stickbridge.app.domain.model.StickerItem
 import com.stickbridge.app.domain.model.StickerPack
 import com.stickbridge.app.whatsapp.StickerContentProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import java.io.File
 
 class PackEditorViewModel(
     private val packIdentifier: String,
@@ -26,8 +29,17 @@ class PackEditorViewModel(
     private val _progress = MutableStateFlow<ConversionProgress?>(null)
     val progress: StateFlow<ConversionProgress?> = _progress.asStateFlow()
 
+    private val _previewProgress = MutableStateFlow<PreviewLoadProgress?>(null)
+    val previewProgress: StateFlow<PreviewLoadProgress?> = _previewProgress.asStateFlow()
+
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    private val _previewModalFile = MutableStateFlow<File?>(null)
+    val previewModalFile: StateFlow<File?> = _previewModalFile.asStateFlow()
+
+    private val _previewModalLoading = MutableStateFlow(false)
+    val previewModalLoading: StateFlow<Boolean> = _previewModalLoading.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -40,7 +52,13 @@ class PackEditorViewModel(
                 _progress.value = map[packIdentifier]
             }
         }
-        // Immediately download Telegram preview thumbnails for unconverted stickers
+        viewModelScope.launch {
+            repository.previewProgress.collectLatest { map ->
+                _previewProgress.value = map[packIdentifier]
+            }
+        }
+        // Download Telegram preview thumbnails (and .tgs files for live Lottie previews)
+        // using targeted DB updates so user selections are never overwritten.
         viewModelScope.launch {
             repository.ensureThumbnailsDownloaded(packIdentifier)
         }
@@ -78,6 +96,33 @@ class PackEditorViewModel(
         val updated = current.copy(stickers = updatedStickers)
         _pack.value = updated
         viewModelScope.launch { repository.savePack(updated) }
+    }
+
+    fun setAllSelected(selected: Boolean) {
+        val current = _pack.value ?: return
+        val updatedStickers = current.stickers.map { it.copy(isSelected = selected) }
+        val updated = current.copy(stickers = updatedStickers)
+        _pack.value = updated
+        viewModelScope.launch { repository.savePack(updated) }
+    }
+
+    fun openLivePreview(item: StickerItem) {
+        _previewModalFile.value = null
+        _previewModalLoading.value = true
+        viewModelScope.launch {
+            val result = repository.downloadSourceForPreview(item)
+            _previewModalLoading.value = false
+            result.onSuccess { file ->
+                _previewModalFile.value = file
+            }.onFailure { err ->
+                _message.value = "Could not load animated preview: ${err.message}"
+            }
+        }
+    }
+
+    fun closeLivePreview() {
+        _previewModalFile.value = null
+        _previewModalLoading.value = false
     }
 
     fun removeSticker(stickerId: String) {

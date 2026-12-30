@@ -35,12 +35,19 @@ object TgsFrameRenderer {
 
         val drawable = LottieDrawable().apply {
             setComposition(composition)
+            renderMode = com.airbnb.lottie.RenderMode.SOFTWARE
+            enableMergePathsForKitKatAndAbove(true)
             setBounds(0, 0, targetSize, targetSize)
         }
+
+        val startFrame = composition.startFrame
+        val endFrame = composition.endFrame
+        val frameSpan = (endFrame - startFrame).coerceAtLeast(1f)
 
         val frames = ArrayList<Bitmap>(frameCount)
         for (i in 0 until frameCount) {
             val progress = if (frameCount <= 1) 0f else i.toFloat() / (frameCount - 1).toFloat()
+            drawable.setFrame((startFrame + progress * frameSpan).toInt())
             drawable.progress = progress
             val bitmap = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)

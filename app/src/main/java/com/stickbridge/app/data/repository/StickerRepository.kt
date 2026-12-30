@@ -10,6 +10,7 @@ import com.stickbridge.app.data.remote.TelegramClient
 import com.stickbridge.app.data.remote.TelegramSticker
 import com.stickbridge.app.domain.model.ConversionProgress
 import com.stickbridge.app.domain.model.PackChunker
+import com.stickbridge.app.domain.model.PreviewLoadProgress
 import com.stickbridge.app.domain.model.StickerFormat
 import com.stickbridge.app.domain.model.StickerItem
 import com.stickbridge.app.domain.model.StickerPack
@@ -30,6 +31,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class StickerRepository(
     private val context: Context,
@@ -42,6 +44,9 @@ class StickerRepository(
 
     private val _conversionProgress = MutableStateFlow<Map<String, ConversionProgress>>(emptyMap())
     val conversionProgress: StateFlow<Map<String, ConversionProgress>> = _conversionProgress.asStateFlow()
+
+    private val _previewProgress = MutableStateFlow<Map<String, PreviewLoadProgress>>(emptyMap())
+    val previewProgress: StateFlow<Map<String, PreviewLoadProgress>> = _previewProgress.asStateFlow()
 
     private val thumbnailJobsInFlight = ConcurrentHashMap.newKeySet<String>()
 
@@ -202,16 +207,13 @@ class StickerRepository(
                 val refreshed = telegramClient.fetchStickerSet(pack.telegramShortName!!).getOrNull()
                 if (refreshed != null) {
                     val byFileId = refreshed.stickers.associateBy { it.fileId }
-                    val updatedStickers = pack.stickers.map { item ->
+                    pack.stickers.forEach { item ->
                         val tg = byFileId[item.telegramFileId]
-                        if (tg != null && item.thumbnailFileId.isNullOrBlank()) {
-                            item.copy(thumbnailFileId = tg.bestThumbnailFileId)
-                        } else {
-                            item
+                        if (tg != null && item.thumbnailFileId.isNullOrBlank() && !tg.bestThumbnailFileId.isNullOrBlank()) {
+                            packDao.updateThumbnailFileId(item.id, tg.bestThumbnailFileId)
                         }
                     }
-                    pack = pack.copy(stickers = updatedStickers)
-                    packDao.upsertStickers(updatedStickers.map { it.toEntity() })
+                    pack = getPack(packIdentifier) ?: return@withContext
                 }
             }
 
@@ -219,41 +221,101 @@ class StickerRepository(
                 val hasConverted = item.convertedFilePath?.let(::File)?.exists() == true
                 val hasSource = item.sourceFilePath?.let(::File)?.exists() == true
                 val hasThumb = item.thumbnailFilePath?.let(::File)?.exists() == true
-                !hasConverted && !hasSource && !hasThumb && !item.telegramFileId.startsWith("demo_")
+                val needsLiveTgs = item.format == StickerFormat.TGS && !hasSource && !hasConverted
+                (!hasConverted && !hasSource && !hasThumb && !item.telegramFileId.startsWith("demo_")) ||
+                    (needsLiveTgs && !item.telegramFileId.startsWith("demo_"))
             }
 
             if (missing.isEmpty() || tokenStore.getToken().isBlank()) return@withContext
 
+            val total = missing.size
+            val done = AtomicInteger(0)
+            _previewProgress.value = _previewProgress.value + (
+                packIdentifier to PreviewLoadProgress(
+                    packIdentifier = packIdentifier,
+                    current = 0,
+                    total = total,
+                    isLoading = true
+                )
+            )
+
             val thumbDir = File(context.filesDir, "thumbnails/$packIdentifier").apply { mkdirs() }
+            val rawDir = File(context.filesDir, "downloads/$packIdentifier").apply { mkdirs() }
             val semaphore = Semaphore(5)
-            val downloaded = coroutineScope {
+
+            coroutineScope {
                 missing.map { item ->
                     async {
                         semaphore.withPermit {
-                            val fileIdToFetch = item.thumbnailFileId
-                                ?: if (item.format == StickerFormat.STATIC) item.telegramFileId else null
-                                ?: return@withPermit null
-                            val dest = File(thumbDir, "${item.id}_thumb.webp")
-                            if (dest.exists() && dest.length() > 0L) {
-                                return@withPermit item.copy(thumbnailFilePath = dest.absolutePath)
+                            try {
+                                if (item.format == StickerFormat.TGS) {
+                                    // Download tiny .tgs directly so Lottie renders live animated previews in the grid
+                                    val tgsDest = File(rawDir, "${item.id}.tgs")
+                                    if (!tgsDest.exists() || tgsDest.length() == 0L) {
+                                        telegramClient.downloadFile(item.telegramFileId, tgsDest)
+                                    }
+                                    if (tgsDest.exists() && tgsDest.length() > 0L) {
+                                        packDao.updateSourceFilePath(item.id, tgsDest.absolutePath)
+                                    }
+                                }
+                                val hasThumb = item.thumbnailFilePath?.let(::File)?.exists() == true
+                                if (!hasThumb) {
+                                    val fileIdToFetch = item.thumbnailFileId
+                                        ?: if (item.format == StickerFormat.STATIC) item.telegramFileId else null
+                                    if (fileIdToFetch != null) {
+                                        val dest = File(thumbDir, "${item.id}_thumb.webp")
+                                        if (!dest.exists() || dest.length() == 0L) {
+                                            telegramClient.downloadFile(fileIdToFetch, dest)
+                                        }
+                                        if (dest.exists() && dest.length() > 0L) {
+                                            packDao.updateThumbnailFilePath(item.id, dest.absolutePath)
+                                        }
+                                    }
+                                }
+                            } finally {
+                                val currentDone = done.incrementAndGet()
+                                _previewProgress.value = _previewProgress.value + (
+                                    packIdentifier to PreviewLoadProgress(
+                                        packIdentifier = packIdentifier,
+                                        current = currentDone,
+                                        total = total,
+                                        isLoading = currentDone < total
+                                    )
+                                )
                             }
-                            telegramClient.downloadFile(fileIdToFetch, dest)
-                                .getOrNull()
-                                ?.let { item.copy(thumbnailFilePath = it.absolutePath) }
                         }
                     }
-                }.awaitAll().filterNotNull()
+                }.awaitAll()
             }
 
-            if (downloaded.isNotEmpty()) {
-                packDao.upsertStickers(downloaded.map { it.toEntity() })
-                logger.info("Preview", "Loaded ${downloaded.size} sticker preview(s) for '${pack.name}'.")
-            }
+            logger.info("Preview", "Loaded $total sticker preview(s) for '${pack.name}'.")
         } catch (e: Exception) {
             logger.warn("Preview", "Could not fetch previews for '$packIdentifier': ${e.message}")
         } finally {
+            _previewProgress.value = _previewProgress.value - packIdentifier
             thumbnailJobsInFlight.remove(packIdentifier)
         }
+    }
+
+    /**
+     * Downloads a single sticker's full source file (e.g. `.webm`) so the user can preview its
+     * live looping animation before converting. Uses targeted DAO update so selections are untouched.
+     */
+    suspend fun downloadSourceForPreview(item: StickerItem): Result<File> = withContext(Dispatchers.IO) {
+        val existing = item.sourceFilePath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+        if (existing != null) return@withContext Result.success(existing)
+
+        val ext = when (item.format) {
+            StickerFormat.TGS -> "tgs"
+            StickerFormat.WEBM -> "webm"
+            StickerFormat.STATIC -> "webp"
+        }
+        val dest = File(context.filesDir, "downloads/${item.packIdentifier}/${item.id}.$ext")
+        val result = telegramClient.downloadFile(item.telegramFileId, dest)
+        result.onSuccess { file ->
+            packDao.updateSourceFilePath(item.id, file.absolutePath)
+        }
+        result
     }
 
     /**

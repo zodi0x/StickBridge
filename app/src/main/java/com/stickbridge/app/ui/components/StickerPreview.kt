@@ -1,20 +1,25 @@
 package com.stickbridge.app.ui.components
 
+import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import coil.request.repeatCount
 import com.airbnb.lottie.LottieComposition
@@ -34,8 +39,8 @@ import java.util.zip.GZIPInputStream
  * 1. Converted WebP (animated or static) with infinite looping & cache-busting
  * 2. Live Lottie animation for downloaded `.tgs` files
  * 3. Downloaded static source image (`.webp` / `.png`)
- * 4. Downloaded Telegram thumbnail (so unconverted stickers show real artwork, not just emojis)
- * 5. Emoji fallback while preview is loading
+ * 4. Downloaded Telegram thumbnail (so unconverted stickers show real artwork immediately)
+ * 5. Clean Material 3 loading bar (no duplicate big emoji) while preview is fetching
  */
 @Composable
 fun StickerPreview(
@@ -66,7 +71,7 @@ fun StickerPreview(
                     .allowHardware(false)
                     .apply {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                            repeatCount(android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE)
+                            repeatCount(AnimatedImageDrawable.REPEAT_INFINITE)
                         }
                     }
                     .build()
@@ -83,7 +88,6 @@ fun StickerPreview(
             TgsLivePreview(
                 tgsFile = sourceFile,
                 fallbackThumb = thumbFile,
-                fallbackEmoji = item.emojis.firstOrNull() ?: "🙂",
                 contentDescription = contentDescription,
                 modifier = modifier
             )
@@ -122,10 +126,18 @@ fun StickerPreview(
         }
 
         else -> {
-            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = item.emojis.firstOrNull() ?: "🙂",
-                    style = MaterialTheme.typography.headlineLarge
+            // Clean loading bar instead of duplicate big emoji
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(999.dp))
                 )
             }
         }
@@ -136,7 +148,6 @@ fun StickerPreview(
 private fun TgsLivePreview(
     tgsFile: File,
     fallbackThumb: File?,
-    fallbackEmoji: String,
     contentDescription: String,
     modifier: Modifier = Modifier
 ) {
@@ -170,8 +181,18 @@ private fun TgsLivePreview(
             contentScale = ContentScale.Fit
         )
     } else {
-        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(text = fallbackEmoji, style = MaterialTheme.typography.headlineLarge)
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+            )
         }
     }
 }

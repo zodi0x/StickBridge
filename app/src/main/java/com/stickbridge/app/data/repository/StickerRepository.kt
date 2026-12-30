@@ -17,7 +17,10 @@ import com.stickbridge.app.domain.model.StickerPack
 import com.stickbridge.app.whatsapp.ContentsJsonManager
 import com.stickbridge.app.whatsapp.StickerContentProvider
 import com.stickbridge.app.whatsapp.WhatsAppHelper
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -48,7 +52,9 @@ class StickerRepository(
     private val _previewProgress = MutableStateFlow<Map<String, PreviewLoadProgress>>(emptyMap())
     val previewProgress: StateFlow<Map<String, PreviewLoadProgress>> = _previewProgress.asStateFlow()
 
-    private val thumbnailJobsInFlight = ConcurrentHashMap.newKeySet<String>()
+    // Repository-scoped so preview downloads are never cancelled when ImportScreen pops off the back stack
+    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val thumbnailJobs = ConcurrentHashMap<String, Job>()
 
     val allPacksFlow: Flow<List<StickerPack>> = packDao.observeAllPacks().map { list ->
         list.map { it.toDomain() }
@@ -114,6 +120,9 @@ class StickerRepository(
         )
 
         packDao.replacePackWithStickers(pack.toEntity(), stickers.map { it.toEntity() })
+        // Clear any stale conversion banner from a previous import of this same pack
+        _conversionProgress.value = _conversionProgress.value - identifier
+        startThumbnailDownload(identifier, initialTotal = stickers.size)
         logger.info("Import", "Imported '${pack.name}' (${stickers.size} stickers).")
         Result.success(pack)
     }
@@ -181,6 +190,9 @@ class StickerRepository(
             )
 
             packDao.replacePackWithStickers(pack.toEntity(), pack.stickers.map { it.toEntity() })
+            if (added > 0) {
+                startThumbnailDownload(pack.identifier, initialTotal = added)
+            }
             logger.info("BotInbox", "Added $added new sticker(s) to Bot Inbox.")
             Result.success(pack)
         }
@@ -192,10 +204,37 @@ class StickerRepository(
      * For packs imported before thumbnailFileId existed, refreshes metadata from getStickerSet
      * automatically if telegramShortName is present.
      */
-    suspend fun ensureThumbnailsDownloaded(packIdentifier: String) = withContext(Dispatchers.IO) {
-        if (!thumbnailJobsInFlight.add(packIdentifier)) return@withContext
+    fun startThumbnailDownload(packIdentifier: String, initialTotal: Int = 0): Job {
+        synchronized(thumbnailJobs) {
+            val existing = thumbnailJobs[packIdentifier]
+            if (existing != null && existing.isActive) {
+                return existing
+            }
+            if (initialTotal > 0) {
+                _previewProgress.value = _previewProgress.value + (
+                    packIdentifier to PreviewLoadProgress(
+                        packIdentifier = packIdentifier,
+                        current = 0,
+                        total = initialTotal,
+                        isLoading = true
+                    )
+                )
+            }
+            val job = repositoryScope.launch {
+                runThumbnailDownload(packIdentifier)
+            }
+            thumbnailJobs[packIdentifier] = job
+            return job
+        }
+    }
+
+    suspend fun ensureThumbnailsDownloaded(packIdentifier: String) {
+        startThumbnailDownload(packIdentifier).join()
+    }
+
+    private suspend fun runThumbnailDownload(packIdentifier: String) {
         try {
-            var pack = getPack(packIdentifier) ?: return@withContext
+            var pack = getPack(packIdentifier) ?: return
             val needsThumbIdBackfill = pack.stickers.any {
                 it.thumbnailFileId.isNullOrBlank() &&
                     it.thumbnailFilePath.isNullOrBlank() &&
@@ -213,7 +252,7 @@ class StickerRepository(
                             packDao.updateThumbnailFileId(item.id, tg.bestThumbnailFileId)
                         }
                     }
-                    pack = getPack(packIdentifier) ?: return@withContext
+                    pack = getPack(packIdentifier) ?: return
                 }
             }
 
@@ -226,7 +265,7 @@ class StickerRepository(
                     (needsLiveTgs && !item.telegramFileId.startsWith("demo_"))
             }
 
-            if (missing.isEmpty() || tokenStore.getToken().isBlank()) return@withContext
+            if (missing.isEmpty() || tokenStore.getToken().isBlank()) return
 
             val total = missing.size
             val done = AtomicInteger(0)
@@ -292,8 +331,10 @@ class StickerRepository(
         } catch (e: Exception) {
             logger.warn("Preview", "Could not fetch previews for '$packIdentifier': ${e.message}")
         } finally {
-            _previewProgress.value = _previewProgress.value - packIdentifier
-            thumbnailJobsInFlight.remove(packIdentifier)
+            synchronized(thumbnailJobs) {
+                _previewProgress.value = _previewProgress.value - packIdentifier
+                thumbnailJobs.remove(packIdentifier)
+            }
         }
     }
 

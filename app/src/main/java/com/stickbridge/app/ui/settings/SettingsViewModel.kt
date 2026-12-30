@@ -47,10 +47,6 @@ class SettingsViewModel(
         viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }
 
-    fun setUiStyle(style: com.stickbridge.app.domain.model.AppUiStyle) {
-        viewModelScope.launch { settingsStore.setUiStyle(style) }
-    }
-
     fun setDynamicColors(enabled: Boolean) {
         viewModelScope.launch { settingsStore.setDynamicColors(enabled) }
     }

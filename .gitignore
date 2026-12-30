@@ -23,6 +23,9 @@ captures/
 # Keystores & secrets
 *.jks
 *.keystore
+*.p12
+*.pem
+keystore.properties
 
 # OS files
 .DS_Store

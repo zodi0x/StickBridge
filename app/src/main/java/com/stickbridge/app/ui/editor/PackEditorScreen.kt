@@ -6,13 +6,16 @@ import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,10 +70,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -83,7 +88,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -349,15 +356,92 @@ fun PackEditorScreen(
         val allSelected = sortedStickers.isNotEmpty() && sortedStickers.all { it.isSelected }
 
         val gridState = rememberLazyGridState()
+        val density = LocalDensity.current
         val currentSortedStickers by rememberUpdatedState(sortedStickers)
         val currentMotion by rememberUpdatedState(motion)
         val slotBounds = remember { mutableMapOf<String, Rect>() }
 
+        var gridHeightPx by remember { mutableFloatStateOf(0f) }
         var draggingStickerId by remember { mutableStateOf<String?>(null) }
         var hoverTargetStickerId by remember { mutableStateOf<String?>(null) }
         var settlingStickerId by remember { mutableStateOf<String?>(null) }
         var draggingInitialRect by remember { mutableStateOf(Rect.Zero) }
         var dragTotalDelta by remember { mutableStateOf(Offset.Zero) }
+        var currentPointerY by remember { mutableFloatStateOf(0f) }
+
+        val edgeZonePx = with(density) { 104.dp.toPx() }
+        val maxScrollSpeedPxPerSec = with(density) { 760.dp.toPx() }
+        val swapInsetPx = with(density) { 6.dp.toPx() }
+
+        fun trySwapUnderDraggedCenter(activeId: String) {
+            val draggedCenter = draggingInitialRect.center + dragTotalDelta
+            val targetId = slotBounds.entries.firstOrNull { (_, rect) ->
+                val inner = if (rect.width > swapInsetPx * 2f && rect.height > swapInsetPx * 2f) {
+                    rect.deflate(swapInsetPx)
+                } else {
+                    rect
+                }
+                inner.contains(draggedCenter)
+            }?.key
+            hoverTargetStickerId = targetId ?: activeId
+
+            if (targetId != null && targetId != activeId) {
+                val list = currentSortedStickers
+                val fromIndex = list.indexOfFirst { it.id == activeId }
+                val toIndex = list.indexOfFirst { it.id == targetId }
+                if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
+                    if (currentMotion.hapticFeedback) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    viewModel.moveSticker(fromIndex, toIndex)
+                }
+            }
+        }
+
+        // Smooth frame-synced auto-scroll when dragging near the top or bottom edge of the grid
+        LaunchedEffect(draggingStickerId) {
+            val activeId = draggingStickerId ?: return@LaunchedEffect
+            var prevNanos = 0L
+            while (draggingStickerId == activeId) {
+                val scrollDelta = withFrameNanos { frameNanos ->
+                    if (prevNanos == 0L) {
+                        prevNanos = frameNanos
+                        return@withFrameNanos 0f
+                    }
+                    val dtSec = ((frameNanos - prevNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    prevNanos = frameNanos
+                    if (gridHeightPx <= 0f || edgeZonePx <= 0f) return@withFrameNanos 0f
+
+                    val speedFactor = when {
+                        currentPointerY > gridHeightPx - edgeZonePx && gridState.canScrollForward -> {
+                            ((currentPointerY - (gridHeightPx - edgeZonePx)) / edgeZonePx)
+                                .coerceIn(0f, 1.35f)
+                        }
+                        currentPointerY < edgeZonePx && gridState.canScrollBackward -> {
+                            -((edgeZonePx - currentPointerY) / edgeZonePx)
+                                .coerceIn(0f, 1.35f)
+                        }
+                        else -> 0f
+                    }
+                    speedFactor * maxScrollSpeedPxPerSec * dtSec
+                }
+
+                if (scrollDelta != 0f) {
+                    val consumed = gridState.scrollBy(scrollDelta)
+                    if (consumed != 0f) {
+                        trySwapUnderDraggedCenter(activeId)
+                    }
+                }
+            }
+        }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                if (draggingStickerId != null) {
+                    viewModel.finishDragReorder()
+                }
+            }
+        }
 
         LazyVerticalGrid(
             state = gridState,
@@ -365,6 +449,7 @@ fun PackEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .onSizeChanged { gridHeightPx = it.height.toFloat() }
                 .pointerInput(Unit) {
                     detectDragGesturesAfterLongPress(
                         onDragStart = { startOffset ->
@@ -375,10 +460,12 @@ fun PackEditorScreen(
                             if (currentMotion.hapticFeedback) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
+                            viewModel.beginDragReorder()
                             draggingStickerId = hitEntry.key
                             hoverTargetStickerId = hitEntry.key
                             draggingInitialRect = hitEntry.value
                             dragTotalDelta = Offset.Zero
+                            currentPointerY = startOffset.y
                         },
                         onDragEnd = {
                             val droppedId = draggingStickerId
@@ -386,36 +473,25 @@ fun PackEditorScreen(
                             hoverTargetStickerId = null
                             dragTotalDelta = Offset.Zero
                             if (droppedId != null) {
+                                viewModel.finishDragReorder()
                                 settlingStickerId = droppedId
                             }
                         },
                         onDragCancel = {
+                            val wasDragging = draggingStickerId != null
                             draggingStickerId = null
                             hoverTargetStickerId = null
                             dragTotalDelta = Offset.Zero
+                            if (wasDragging) {
+                                viewModel.finishDragReorder()
+                            }
                         },
                         onDrag = { change, dragAmount ->
                             val activeId = draggingStickerId ?: return@detectDragGesturesAfterLongPress
                             change.consume()
                             dragTotalDelta += dragAmount
-
-                            val draggedCenter = draggingInitialRect.center + dragTotalDelta
-                            val targetId = slotBounds.entries.firstOrNull { (_, rect) ->
-                                rect.contains(draggedCenter)
-                            }?.key
-                            hoverTargetStickerId = targetId ?: activeId
-
-                            if (targetId != null && targetId != activeId) {
-                                val list = currentSortedStickers
-                                val fromIndex = list.indexOfFirst { it.id == activeId }
-                                val toIndex = list.indexOfFirst { it.id == targetId }
-                                if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
-                                    if (currentMotion.hapticFeedback) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    viewModel.moveSticker(fromIndex, toIndex)
-                                }
-                            }
+                            currentPointerY = change.position.y
+                            trySwapUnderDraggedCenter(activeId)
                         }
                     )
                 },
@@ -624,7 +700,7 @@ fun PackEditorScreen(
                 }
             }
 
-            // 3-column sticker grid with drift-free drag-and-drop reorder
+            // 3-column sticker grid with smooth drift-free drag-and-drop & auto-scroll
             itemsIndexed(
                 items = sortedStickers,
                 key = { _, item -> item.id }
@@ -633,23 +709,31 @@ fun PackEditorScreen(
                 val isDropTarget = hoverTargetStickerId == item.id && !isDragging
                 val isSettling = settlingStickerId == item.id
 
-                val targetScale by animateFloatAsState(
-                    targetValue = if (isDropTarget && motion.transitionsActive) 0.93f else 1f,
-                    animationSpec = tween(
-                        durationMillis = if (motion.transitionsActive) 240 else 0,
-                        easing = StickBridgeMotion.StateChangeEasing
-                    ),
-                    label = "drop_target_scale"
+                val tileScale by animateFloatAsState(
+                    targetValue = when {
+                        isDragging && motion.transitionsActive -> 1.06f
+                        isDropTarget && motion.transitionsActive -> 0.93f
+                        else -> 1f
+                    },
+                    animationSpec = if (motion.transitionsActive) {
+                        spring(
+                            dampingRatio = 0.72f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    } else {
+                        tween(0)
+                    },
+                    label = "tile_drag_scale"
                 )
                 val settleScale = remember { Animatable(1f) }
                 LaunchedEffect(isSettling, motion.transitionsActive) {
                     if (isSettling && motion.transitionsActive) {
-                        settleScale.snapTo(0.93f)
+                        settleScale.snapTo(1.05f)
                         settleScale.animateTo(
                             targetValue = 1f,
-                            animationSpec = tween(
-                                durationMillis = StickBridgeMotion.TILE_SETTLE_MS,
-                                easing = StickBridgeMotion.SpringOvershootEasing
+                            animationSpec = spring(
+                                dampingRatio = 0.65f,
+                                stiffness = Spring.StiffnessMediumLow
                             )
                         )
                         if (settlingStickerId == item.id) {
@@ -661,6 +745,9 @@ fun PackEditorScreen(
                     }
                 }
 
+                // Reactive anchor for the dragged tile so graphicsLayer tracks every scroll/reorder frame immediately
+                var reactiveSlotTopLeft by remember(item.id) { mutableStateOf<Offset?>(null) }
+
                 DisposableEffect(item.id) {
                     onDispose { slotBounds.remove(item.id) }
                 }
@@ -670,16 +757,32 @@ fun PackEditorScreen(
                     index = index,
                     isDragging = isDragging,
                     modifier = Modifier
+                        .animateItem(
+                            fadeInSpec = null,
+                            placementSpec = if (isDragging || !motion.transitionsActive) {
+                                null
+                            } else {
+                                spring(
+                                    dampingRatio = 0.85f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            },
+                            fadeOutSpec = null
+                        )
                         .zIndex(if (isDragging) 10f else 0f)
                         .onGloballyPositioned { coords ->
-                            slotBounds[item.id] = coords.boundsInParent()
+                            val rect = coords.boundsInParent()
+                            slotBounds[item.id] = rect
+                            if (reactiveSlotTopLeft != rect.topLeft) {
+                                reactiveSlotTopLeft = rect.topLeft
+                            }
                         }
                         .graphicsLayer {
-                            val s = if (isDragging) 1f else targetScale * settleScale.value
+                            val s = if (isDragging) tileScale else tileScale * settleScale.value
                             scaleX = s
                             scaleY = s
                             if (isDragging) {
-                                val currentTopLeft = slotBounds[item.id]?.topLeft ?: draggingInitialRect.topLeft
+                                val currentTopLeft = reactiveSlotTopLeft ?: draggingInitialRect.topLeft
                                 translationX = draggingInitialRect.left + dragTotalDelta.x - currentTopLeft.x
                                 translationY = draggingInitialRect.top + dragTotalDelta.y - currentTopLeft.y
                             }
@@ -881,7 +984,7 @@ private fun StickerEditorTile(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = borderStroke,
-        shadowElevation = if (isDragging) 8.dp else 0.dp
+        shadowElevation = if (isDragging) 12.dp else 0.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             StickerPreview(

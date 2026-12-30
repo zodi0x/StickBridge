@@ -41,10 +41,15 @@ class PackEditorViewModel(
     private val _previewModalLoading = MutableStateFlow(false)
     val previewModalLoading: StateFlow<Boolean> = _previewModalLoading.asStateFlow()
 
+    @Volatile
+    private var isDraggingReorder: Boolean = false
+
     init {
         viewModelScope.launch {
             repository.observePack(packIdentifier).collectLatest { updated ->
-                _pack.value = updated
+                if (!isDraggingReorder) {
+                    _pack.value = updated
+                }
             }
         }
         viewModelScope.launch {
@@ -135,6 +140,10 @@ class PackEditorViewModel(
         viewModelScope.launch { repository.savePack(updated) }
     }
 
+    fun beginDragReorder() {
+        isDraggingReorder = true
+    }
+
     fun moveSticker(fromIndex: Int, toIndex: Int) {
         val current = _pack.value ?: return
         val list = current.stickers.sortedBy { it.position }.toMutableList()
@@ -142,9 +151,13 @@ class PackEditorViewModel(
         val moved = list.removeAt(fromIndex)
         list.add(toIndex, moved)
         val reindexed = list.mapIndexed { idx, item -> item.copy(position = idx) }
-        val updated = current.copy(stickers = reindexed)
-        _pack.value = updated
-        viewModelScope.launch { repository.savePack(updated) }
+        _pack.value = current.copy(stickers = reindexed)
+    }
+
+    fun finishDragReorder() {
+        isDraggingReorder = false
+        val current = _pack.value ?: return
+        viewModelScope.launch { repository.savePack(current) }
     }
 
     fun splitPackIntoChunks(onSplitDone: (String) -> Unit) {

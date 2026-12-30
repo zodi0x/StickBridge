@@ -34,35 +34,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCut
-import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,11 +72,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -92,6 +88,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stickbridge.app.domain.model.PackChunker
 import com.stickbridge.app.domain.model.StickerFormat
 import com.stickbridge.app.domain.model.StickerItem
+import com.stickbridge.app.ui.components.CircleIconButton
 import com.stickbridge.app.ui.components.ConversionProgressCard
 import com.stickbridge.app.ui.components.PackTypeBadge
 import com.stickbridge.app.ui.components.ShimmerBox
@@ -197,37 +194,12 @@ fun PackEditorScreen(
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = pack?.name ?: "Pack Editor",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { viewModel.persistMetadata() },
-                        enabled = pack != null
-                    ) {
-                        Icon(Icons.Rounded.Save, contentDescription = "Save pack")
-                    }
-                }
-            )
-        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             val currentPack = pack ?: return@Scaffold
             Surface(
-                tonalElevation = 4.dp,
-                shadowElevation = 6.dp
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp
             ) {
                 Row(
                     modifier = Modifier
@@ -235,26 +207,42 @@ fun PackEditorScreen(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FilledTonalButton(
+                    Button(
                         onClick = { viewModel.startConversion(context) },
                         enabled = progress?.isRunning != true &&
                             previewProgress?.isLoading != true &&
                             currentPack.selectedCount >= PackChunker.MIN_STICKERS_PER_PACK &&
                             !currentPack.needsChunking,
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
                     ) {
                         Icon(Icons.Rounded.AutoFixHigh, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (currentPack.convertedCount > 0) "Re-convert" else "Convert")
+                        Text(
+                            text = if (currentPack.convertedCount > 0) "Re-convert" else "Convert",
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                     Button(
                         onClick = { showWhatsAppSheet = true },
                         enabled = currentPack.isReadyForWhatsApp && progress?.isRunning != true,
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Send, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (currentPack.isAddedToWhatsApp) "Update WA" else "Add to WA")
+                        Text(
+                            text = if (currentPack.isAddedToWhatsApp) "Update WA" else "Add to WA",
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
@@ -279,45 +267,57 @@ fun PackEditorScreen(
         // Dedicated loading screen while initial sticker previews/thumbnails download
         val loadingPreviews = previewProgress
         if (loadingPreviews != null && loadingPreviews.isLoading) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 32.dp),
-                contentAlignment = Alignment.Center
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                EditorHeader(
+                    statusLabel = "Loading",
+                    isReady = false,
+                    onBack = onBack
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(36.dp))
-                        Text(
-                            text = "Loading sticker previews...",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        LinearProgressIndicator(
-                            progress = { loadingPreviews.fraction },
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                        )
-                        Text(
-                            text = "${loadingPreviews.current} / ${loadingPreviews.total} loaded",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                            Text(
+                                text = "Loading sticker previews...",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            LinearProgressIndicator(
+                                progress = { loadingPreviews.fraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                            )
+                            Text(
+                                text = "${loadingPreviews.current} / ${loadingPreviews.total} loaded",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -339,83 +339,148 @@ fun PackEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Pack metadata form
+            // Stitch header: circular back arrow + Pack Editor + Ready pill
+            item(span = { GridItemSpan(3) }) {
+                val statusLabel = when {
+                    progress?.isRunning == true -> "Converting"
+                    currentPack.isReadyForWhatsApp -> "Ready"
+                    else -> "Draft"
+                }
+                EditorHeader(
+                    statusLabel = statusLabel,
+                    isReady = currentPack.isReadyForWhatsApp,
+                    onBack = {
+                        viewModel.persistMetadata()
+                        onBack()
+                    }
+                )
+            }
+
+            // Side-by-side compact Pack Name & Publisher fields matching Stitch
             item(span = { GridItemSpan(3) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = currentPack.name,
-                        onValueChange = viewModel::updateName,
-                        label = { Text("Pack Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = currentPack.publisher,
-                        onValueChange = viewModel::updatePublisher,
-                        label = { Text("Publisher") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Pack Name",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = currentPack.name,
+                                onValueChange = viewModel::updateName,
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Publisher",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = currentPack.publisher,
+                                onValueChange = viewModel::updatePublisher,
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         PackTypeBadge(isAnimated = currentPack.isAnimated)
-                        StatusBadge(
-                            label = "${currentPack.selectedCount}/30 selected",
-                            isAccent = currentPack.selectedCount in 3..30
-                        )
+                        StatusBadge(label = "${currentPack.selectedCount}/30 selected")
                         if (currentPack.convertedCount > 0) {
-                            StatusBadge(label = "${currentPack.convertedCount} converted")
+                            StatusBadge(
+                                label = if (currentPack.convertedCount == currentPack.selectedCount) {
+                                    "Converted"
+                                } else {
+                                    "${currentPack.convertedCount} converted"
+                                },
+                                icon = Icons.Rounded.Check,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         }
                     }
                 }
             }
 
-            // Auto-chunking banner when >30 stickers
+            // Sleek Auto-Split banner matching Stitch
             if (currentPack.needsChunking) {
                 val partCount = ceil(
                     currentPack.selectedCount.toDouble() / PackChunker.MAX_STICKERS_PER_PACK
                 ).toInt()
                 item(span = { GridItemSpan(3) }) {
-                    Card(
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                viewModel.splitPackIntoChunks { info ->
+                                    Toast.makeText(context, info, Toast.LENGTH_LONG).show()
+                                    onSplitComplete()
+                                }
+                            },
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer
-                        )
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "WhatsApp allows max 30 stickers per pack",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Text(
-                                text = "Split this pack into $partCount compliant packs named \"${currentPack.name} (1/$partCount)\", \"${currentPack.name} (2/$partCount)\"...",
-                                style = MaterialTheme.typography.bodySmall
+                            Icon(
+                                imageVector = Icons.Rounded.CallSplit,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
                             )
-                            Button(
-                                onClick = {
-                                    viewModel.splitPackIntoChunks { info ->
-                                        Toast.makeText(context, info, Toast.LENGTH_LONG).show()
-                                        onSplitComplete()
-                                    }
-                                },
-                                modifier = Modifier.align(Alignment.End)
-                            ) {
-                                Text("Auto-Split into $partCount Packs")
-                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Auto-Split into $partCount Packs (max 30 each)",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Split",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -447,40 +512,39 @@ fun PackEditorScreen(
                 }
             }
 
-            // Helper hint + Select All / Deselect All button
+            // Helper hint + tonal Select All / Deselect All pill matching Stitch
             item(span = { GridItemSpan(3) }) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp),
+                        .padding(top = 2.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Tap to toggle • Long-press to reorder",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
+                        text = "Tap tile to toggle • Hold to drag",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    TextButton(
-                        onClick = { viewModel.setAllSelected(!allSelected) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { viewModel.setAllSelected(!allSelected) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.primary
                     ) {
-                        Icon(
-                            imageVector = if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = if (allSelected) "Deselect All" else "Select All",
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
                 }
             }
 
-            // Sticker grid with drag-and-drop reorder
+            // 3-column sticker grid with drag-and-drop reorder
             itemsIndexed(
                 items = sortedStickers,
                 key = { _, item -> item.id }
@@ -566,15 +630,21 @@ fun PackEditorScreen(
                 )
                 Button(
                     onClick = { launchWhatsApp(WhatsAppTarget.WHATSAPP) },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
                 ) {
-                    Text("WhatsApp")
+                    Text("WhatsApp", fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = { launchWhatsApp(WhatsAppTarget.WHATSAPP_BUSINESS) },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
                 ) {
-                    Text("WhatsApp Business")
+                    Text("WhatsApp Business", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -654,6 +724,46 @@ fun PackEditorScreen(
 }
 
 @Composable
+private fun EditorHeader(
+    statusLabel: String,
+    isReady: Boolean,
+    onBack: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        CircleIconButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "Back",
+            onClick = onBack
+        )
+        Text(
+            text = "Pack Editor",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
+        StatusBadge(
+            label = statusLabel,
+            containerColor = if (isReady) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            contentColor = if (isReady) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        )
+    }
+}
+
+@Composable
 private fun StickerEditorTile(
     item: StickerItem,
     index: Int,
@@ -666,18 +776,18 @@ private fun StickerEditorTile(
     val borderStroke = when {
         isDragging -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
         !item.conversionError.isNullOrBlank() -> BorderStroke(2.dp, MaterialTheme.colorScheme.error)
-        item.isSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
-        else -> null
+        item.isSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .alpha(if (item.isSelected) 1f else 0.55f)
+            .alpha(if (item.isSelected) 1f else 0.5f)
             .clickable(onClick = onToggleSelect),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         border = borderStroke,
         shadowElevation = if (isDragging) 8.dp else 0.dp
     ) {
@@ -687,10 +797,10 @@ private fun StickerEditorTile(
                 contentDescription = "Sticker ${index + 1}",
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(12.dp)
+                    .padding(10.dp)
             )
 
-            // Top-left selection badge
+            // Top-left circular selection badge
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -699,9 +809,13 @@ private fun StickerEditorTile(
                     .clip(CircleShape)
                     .background(
                         if (item.isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surface
+                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
                     )
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    .border(
+                        width = if (item.isSelected) 0.dp else 1.dp,
+                        color = if (item.isSelected) Color.Transparent else MaterialTheme.colorScheme.outline,
+                        shape = CircleShape
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 if (item.isSelected) {
@@ -714,21 +828,22 @@ private fun StickerEditorTile(
                 }
             }
 
-            // Top-right remove button
+            // Top-right circular remove button
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(4.dp)
+                    .padding(6.dp)
                     .size(22.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f))
                     .clickable(onClick = onRemove),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     Icons.Rounded.Close,
                     contentDescription = "Remove sticker",
-                    modifier = Modifier.size(14.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp)
                 )
             }
 
@@ -740,52 +855,46 @@ private fun StickerEditorTile(
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                ) {
-                    Text(
-                        text = item.emojis.firstOrNull() ?: "😊",
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                }
+                Text(
+                    text = item.emojis.firstOrNull() ?: "😊",
+                    style = MaterialTheme.typography.labelSmall
+                )
                 if (!item.conversionError.isNullOrBlank()) {
                     Icon(
                         Icons.Rounded.ErrorOutline,
                         contentDescription = item.conversionError,
                         tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
 
-            // Tappable live animation preview pill on unconverted animated stickers
-            if (item.isAnimated && !item.isConverted) {
+            // Bottom-right blue ▶ ANIM pill matching Stitch
+            if (item.isAnimated) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
                         .clickable(onClick = onPreviewAnimated),
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = "Preview animation",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(11.dp)
                         )
                         Text(
                             text = "ANIM",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }

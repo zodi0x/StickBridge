@@ -18,6 +18,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.stickbridge.app.AppContainer
+import com.stickbridge.app.ui.about.AboutScreen
 import com.stickbridge.app.ui.editor.PackEditorScreen
 import com.stickbridge.app.ui.editor.PackEditorViewModel
 import com.stickbridge.app.ui.home.HomeScreen
@@ -26,12 +27,16 @@ import com.stickbridge.app.ui.importer.ImportScreen
 import com.stickbridge.app.ui.importer.ImportViewModel
 import com.stickbridge.app.ui.settings.SettingsScreen
 import com.stickbridge.app.ui.settings.SettingsViewModel
+import com.stickbridge.app.ui.setup.SetupScreen
+import com.stickbridge.app.ui.setup.SetupViewModel
 
 object Routes {
+    const val SETUP = "setup"
     const val HOME = "home"
     const val IMPORT = "import?link={link}"
     const val EDITOR = "editor/{packId}"
     const val SETTINGS = "settings"
+    const val ABOUT = "about"
 
     fun importRoute(link: String = ""): String = "import?link=${Uri.encode(link)}"
     fun editorRoute(packId: String): String = "editor/${Uri.encode(packId)}"
@@ -44,6 +49,7 @@ private const val NAV_DURATION_MS = 320
 @Composable
 fun StickBridgeNav(
     container: AppContainer,
+    startOnSetup: Boolean,
     sharedLink: String?,
     onSharedLinkConsumed: () -> Unit
 ) {
@@ -60,7 +66,7 @@ fun StickBridgeNav(
 
     NavHost(
         navController = navController,
-        startDestination = Routes.HOME,
+        startDestination = if (startOnSetup) Routes.SETUP else Routes.HOME,
         enterTransition = {
             slideInHorizontally(
                 animationSpec = tween(NAV_DURATION_MS, easing = EmphasizedEasing),
@@ -89,6 +95,25 @@ fun StickBridgeNav(
             ) + fadeOut(animationSpec = tween(200, easing = EmphasizedEasing))
         }
     ) {
+        composable(Routes.SETUP) {
+            val vm: SetupViewModel = viewModel(
+                factory = SetupViewModel.Factory(
+                    settingsStore = container.settingsStore,
+                    tokenStore = container.tokenStore,
+                    telegramClient = container.telegramClient,
+                    logger = container.logger
+                )
+            )
+            SetupScreen(
+                viewModel = vm,
+                onComplete = {
+                    navController.navigate(Routes.HOME) {
+                        popUpTo(Routes.SETUP) { inclusive = true }
+                    }
+                }
+            )
+        }
+
         composable(Routes.HOME) {
             val vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory(container.repository))
             HomeScreen(
@@ -163,8 +188,13 @@ fun StickBridgeNav(
             )
             SettingsScreen(
                 viewModel = vm,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenAbout = { navController.navigate(Routes.ABOUT) }
             )
+        }
+
+        composable(Routes.ABOUT) {
+            AboutScreen(onBack = { navController.popBackStack() })
         }
     }
 }

@@ -6,6 +6,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +20,9 @@ import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import com.stickbridge.app.domain.model.AppSettings
 import com.stickbridge.app.domain.model.AppThemeMode
+import com.stickbridge.app.domain.model.AppUiStyle
+import com.stickbridge.app.ui.miuix.MiuixNav
+import com.stickbridge.app.ui.miuix.MiuixTheme
 import com.stickbridge.app.ui.navigation.StickBridgeNav
 import com.stickbridge.app.ui.theme.StickBridgeTheme
 import kotlinx.coroutines.flow.first
@@ -37,30 +42,59 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by container.settingsStore.settingsFlow
                 .collectAsStateWithLifecycle(
-                    initialValue = AppSettings(themeMode = AppThemeMode.DARK, dynamicColors = false)
+                    initialValue = AppSettings(
+                        themeMode = AppThemeMode.DARK,
+                        uiStyle = AppUiStyle.MATERIAL3,
+                        dynamicColors = false
+                    )
                 )
 
             var startOnSetup by remember { mutableStateOf<Boolean?>(null) }
             LaunchedEffect(Unit) {
                 val savedSettings = container.settingsStore.settingsFlow.first()
                 val existingPacks = container.repository.allPacksFlow.first()
-                // Only show onboarding on true fresh installs with no existing packs
                 startOnSetup = !savedSettings.hasCompletedOnboarding &&
                     existingPacks.isEmpty() &&
                     pendingSharedLink.isNullOrBlank()
             }
 
-            StickBridgeTheme(
-                themeMode = settings.themeMode,
-                dynamicColors = settings.dynamicColors
-            ) {
-                startOnSetup?.let { showSetup ->
-                    StickBridgeNav(
-                        container = container,
-                        startOnSetup = showSetup,
-                        sharedLink = pendingSharedLink,
-                        onSharedLinkConsumed = { pendingSharedLink = null }
-                    )
+            Crossfade(
+                targetState = settings.uiStyle,
+                animationSpec = tween(220),
+                label = "uiStyleSwitch"
+            ) { style ->
+                when (style) {
+                    AppUiStyle.MATERIAL3 -> {
+                        StickBridgeTheme(
+                            themeMode = settings.themeMode,
+                            dynamicColors = settings.dynamicColors
+                        ) {
+                            startOnSetup?.let { showSetup ->
+                                StickBridgeNav(
+                                    container = container,
+                                    startOnSetup = showSetup,
+                                    sharedLink = pendingSharedLink,
+                                    onSharedLinkConsumed = { pendingSharedLink = null }
+                                )
+                            }
+                        }
+                    }
+
+                    AppUiStyle.MIUIX -> {
+                        MiuixTheme(
+                            themeMode = settings.themeMode,
+                            dynamicColors = settings.dynamicColors
+                        ) {
+                            startOnSetup?.let { showSetup ->
+                                MiuixNav(
+                                    container = container,
+                                    startOnSetup = showSetup,
+                                    sharedLink = pendingSharedLink,
+                                    onSharedLinkConsumed = { pendingSharedLink = null }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

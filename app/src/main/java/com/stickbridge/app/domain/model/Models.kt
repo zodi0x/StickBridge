@@ -96,8 +96,14 @@ data class LogEntry(
     val message: String
 )
 
+enum class AppUiStyle(val label: String) {
+    MATERIAL3("Material 3"),
+    MIUIX("Miuix")
+}
+
 data class AppSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val uiStyle: AppUiStyle = AppUiStyle.MATERIAL3,
     val dynamicColors: Boolean = false,
     val defaultPublisher: String = "StickBridge",
     val defaultWhatsAppPackage: String = "com.whatsapp",

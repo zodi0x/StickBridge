@@ -50,38 +50,17 @@ class MainActivity : ComponentActivity() {
                     pendingSharedLink.isNullOrBlank()
             }
 
-            androidx.compose.animation.Crossfade(
-                targetState = settings.uiStyle,
-                label = "ui_style_crossfade"
-            ) { uiStyle ->
-                when (uiStyle) {
-                    com.stickbridge.app.domain.model.AppUiStyle.MATERIAL3 -> {
-                        StickBridgeTheme(
-                            themeMode = settings.themeMode,
-                            dynamicColors = settings.dynamicColors
-                        ) {
-                            startOnSetup?.let { showSetup ->
-                                StickBridgeNav(
-                                    container = container,
-                                    startOnSetup = showSetup,
-                                    sharedLink = pendingSharedLink,
-                                    onSharedLinkConsumed = { pendingSharedLink = null }
-                                )
-                            }
-                        }
-                    }
-                    com.stickbridge.app.domain.model.AppUiStyle.MIUIX -> {
-                        com.stickbridge.app.ui.miuix.MiuixThemeWrapper(settings = settings) {
-                            startOnSetup?.let { showSetup ->
-                                com.stickbridge.app.ui.miuix.MiuixNav(
-                                    container = container,
-                                    startOnSetup = showSetup,
-                                    sharedLink = pendingSharedLink,
-                                    onSharedLinkConsumed = { pendingSharedLink = null }
-                                )
-                            }
-                        }
-                    }
+            StickBridgeTheme(
+                themeMode = settings.themeMode,
+                dynamicColors = settings.dynamicColors
+            ) {
+                startOnSetup?.let { showSetup ->
+                    StickBridgeNav(
+                        container = container,
+                        startOnSetup = showSetup,
+                        sharedLink = pendingSharedLink,
+                        onSharedLinkConsumed = { pendingSharedLink = null }
+                    )
                 }
             }
         }

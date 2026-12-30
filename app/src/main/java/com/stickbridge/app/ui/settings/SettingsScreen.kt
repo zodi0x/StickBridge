@@ -145,21 +145,6 @@ fun SettingsScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "UI Style",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        PillSegmentedControl(
-                            options = com.stickbridge.app.domain.model.AppUiStyle.entries.map { it.label },
-                            selectedIndex = com.stickbridge.app.domain.model.AppUiStyle.entries.indexOf(settings.uiStyle),
-                            onSelect = { idx ->
-                                viewModel.setUiStyle(com.stickbridge.app.domain.model.AppUiStyle.entries[idx])
-                            }
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
                             text = "Theme",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

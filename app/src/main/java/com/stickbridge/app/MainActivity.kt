@@ -47,24 +47,15 @@ class MainActivity : ComponentActivity() {
         val container = (application as StickBridgeApp).container
 
         setContent {
-            val settings by container.settingsStore.settingsFlow
-                .collectAsStateWithLifecycle(
-                    initialValue = AppSettings(
-                        themeMode = AppThemeMode.DARK,
-                        dynamicColors = true,
-                        oledMode = false
-                    )
-                )
+            val settings by container.settingsState.collectAsStateWithLifecycle()
             val systemAnimationsEnabled = rememberAnimationsEnabled()
             val motionPrefs = remember(
-                settings.idleWaveMotion,
-                settings.expressiveTransitions,
+                settings.reduceMotion,
                 settings.hapticFeedback,
                 systemAnimationsEnabled
             ) {
                 MotionPrefs(
-                    idleWaveMotion = settings.idleWaveMotion,
-                    expressiveTransitions = settings.expressiveTransitions,
+                    reduceMotion = settings.reduceMotion,
                     hapticFeedback = settings.hapticFeedback,
                     systemAnimationsEnabled = systemAnimationsEnabled
                 )

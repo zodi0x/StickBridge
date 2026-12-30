@@ -195,6 +195,7 @@ fun StickBridgeNav(
             val vm: SettingsViewModel = viewModel(
                 factory = SettingsViewModel.Factory(
                     settingsStore = container.settingsStore,
+                    settingsState = container.settingsState,
                     tokenStore = container.tokenStore,
                     telegramClient = container.telegramClient,
                     repository = container.repository,

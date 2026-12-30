@@ -109,8 +109,8 @@ fun SettingsScreen(
     var publisherDraft by remember(settings.defaultPublisher) { mutableStateOf(settings.defaultPublisher) }
     var showLogsSheet by remember { mutableStateOf(false) }
 
-    // Stitch v3 accordion states: Motion open by default; Bot Token & Storage collapsed by default
-    var motionExpanded by remember { mutableStateOf(true) }
+    // Accordion states: all collapsed by default for a clean Settings view
+    var motionExpanded by remember { mutableStateOf(false) }
     var botExpanded by remember { mutableStateOf(false) }
     var storageExpanded by remember { mutableStateOf(false) }
 
@@ -238,7 +238,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Group 2: Expandable Interface & Motion (expanded by default)
+            // Group 2: Expandable Interface & Motion (collapsed by default)
             AccordionSettingsCard(
                 icon = Icons.Rounded.Animation,
                 title = "Interface & Motion",
@@ -252,21 +252,12 @@ fun SettingsScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     SettingsSwitchRow(
-                        title = "Idle Wave Motion",
-                        subtitle = "Ambient waves & floating sticker previews",
-                        checked = settings.idleWaveMotion,
+                        title = "Reduce Motion",
+                        subtitle = "Disable ambient waves & spring animations",
+                        checked = settings.reduceMotion,
                         onCheckedChange = {
                             pulseHaptic()
-                            viewModel.setIdleWaveMotion(it)
-                        }
-                    )
-                    SettingsSwitchRow(
-                        title = "Expressive Transitions",
-                        subtitle = "Spring physics for cards & bottom sheets",
-                        checked = settings.expressiveTransitions,
-                        onCheckedChange = {
-                            pulseHaptic()
-                            viewModel.setExpressiveTransitions(it)
+                            viewModel.setReduceMotion(it)
                         }
                     )
                     SettingsSwitchRow(

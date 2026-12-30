@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,21 +67,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -345,18 +348,77 @@ fun PackEditorScreen(
         }
         val allSelected = sortedStickers.isNotEmpty() && sortedStickers.all { it.isSelected }
 
-        var draggingIndex by remember { mutableIntStateOf(-1) }
-        var hoverTargetIndex by remember { mutableIntStateOf(-1) }
+        val gridState = rememberLazyGridState()
+        val currentSortedStickers by rememberUpdatedState(sortedStickers)
+        val currentMotion by rememberUpdatedState(motion)
+        val slotBounds = remember { mutableMapOf<String, Rect>() }
+
+        var draggingStickerId by remember { mutableStateOf<String?>(null) }
+        var hoverTargetStickerId by remember { mutableStateOf<String?>(null) }
         var settlingStickerId by remember { mutableStateOf<String?>(null) }
-        var dragOffsetX by remember { mutableFloatStateOf(0f) }
-        var dragOffsetY by remember { mutableFloatStateOf(0f) }
-        val cellThresholdPx = with(LocalDensity.current) { 104.dp.toPx() }
+        var draggingInitialRect by remember { mutableStateOf(Rect.Zero) }
+        var dragTotalDelta by remember { mutableStateOf(Offset.Zero) }
 
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(3),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .pointerInput(Unit) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { startOffset ->
+                            val hitEntry = slotBounds.entries.firstOrNull { (_, rect) ->
+                                rect.contains(startOffset)
+                            } ?: return@detectDragGesturesAfterLongPress
+
+                            if (currentMotion.hapticFeedback) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            draggingStickerId = hitEntry.key
+                            hoverTargetStickerId = hitEntry.key
+                            draggingInitialRect = hitEntry.value
+                            dragTotalDelta = Offset.Zero
+                        },
+                        onDragEnd = {
+                            val droppedId = draggingStickerId
+                            draggingStickerId = null
+                            hoverTargetStickerId = null
+                            dragTotalDelta = Offset.Zero
+                            if (droppedId != null) {
+                                settlingStickerId = droppedId
+                            }
+                        },
+                        onDragCancel = {
+                            draggingStickerId = null
+                            hoverTargetStickerId = null
+                            dragTotalDelta = Offset.Zero
+                        },
+                        onDrag = { change, dragAmount ->
+                            val activeId = draggingStickerId ?: return@detectDragGesturesAfterLongPress
+                            change.consume()
+                            dragTotalDelta += dragAmount
+
+                            val draggedCenter = draggingInitialRect.center + dragTotalDelta
+                            val targetId = slotBounds.entries.firstOrNull { (_, rect) ->
+                                rect.contains(draggedCenter)
+                            }?.key
+                            hoverTargetStickerId = targetId ?: activeId
+
+                            if (targetId != null && targetId != activeId) {
+                                val list = currentSortedStickers
+                                val fromIndex = list.indexOfFirst { it.id == activeId }
+                                val toIndex = list.indexOfFirst { it.id == targetId }
+                                if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
+                                    if (currentMotion.hapticFeedback) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    viewModel.moveSticker(fromIndex, toIndex)
+                                }
+                            }
+                        }
+                    )
+                },
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -562,13 +624,13 @@ fun PackEditorScreen(
                 }
             }
 
-            // 3-column sticker grid with drag-and-drop reorder
+            // 3-column sticker grid with drift-free drag-and-drop reorder
             itemsIndexed(
                 items = sortedStickers,
                 key = { _, item -> item.id }
             ) { index, item ->
-                val isDragging = draggingIndex == index
-                val isDropTarget = hoverTargetIndex == index && !isDragging
+                val isDragging = draggingStickerId == item.id
+                val isDropTarget = hoverTargetStickerId == item.id && !isDragging
                 val isSettling = settlingStickerId == item.id
 
                 val targetScale by animateFloatAsState(
@@ -599,71 +661,28 @@ fun PackEditorScreen(
                     }
                 }
 
+                DisposableEffect(item.id) {
+                    onDispose { slotBounds.remove(item.id) }
+                }
+
                 StickerEditorTile(
                     item = item,
                     index = index,
                     isDragging = isDragging,
                     modifier = Modifier
                         .zIndex(if (isDragging) 10f else 0f)
+                        .onGloballyPositioned { coords ->
+                            slotBounds[item.id] = coords.boundsInParent()
+                        }
                         .graphicsLayer {
                             val s = if (isDragging) 1f else targetScale * settleScale.value
                             scaleX = s
                             scaleY = s
-                        }
-                        .offset {
                             if (isDragging) {
-                                IntOffset(dragOffsetX.roundToInt(), dragOffsetY.roundToInt())
-                            } else {
-                                IntOffset.Zero
+                                val currentTopLeft = slotBounds[item.id]?.topLeft ?: draggingInitialRect.topLeft
+                                translationX = draggingInitialRect.left + dragTotalDelta.x - currentTopLeft.x
+                                translationY = draggingInitialRect.top + dragTotalDelta.y - currentTopLeft.y
                             }
-                        }
-                        .pointerInput(item.id, sortedStickers.size) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    if (motion.hapticFeedback) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-                                    draggingIndex = index
-                                    hoverTargetIndex = index
-                                    dragOffsetX = 0f
-                                    dragOffsetY = 0f
-                                },
-                                onDragEnd = {
-                                    val droppedId = sortedStickers.getOrNull(draggingIndex)?.id
-                                    draggingIndex = -1
-                                    hoverTargetIndex = -1
-                                    dragOffsetX = 0f
-                                    dragOffsetY = 0f
-                                    if (droppedId != null) {
-                                        settlingStickerId = droppedId
-                                    }
-                                },
-                                onDragCancel = {
-                                    draggingIndex = -1
-                                    hoverTargetIndex = -1
-                                    dragOffsetX = 0f
-                                    dragOffsetY = 0f
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragOffsetX += dragAmount.x
-                                    dragOffsetY += dragAmount.y
-                                    val colShift = (dragOffsetX / cellThresholdPx).roundToInt()
-                                    val rowShift = (dragOffsetY / cellThresholdPx).roundToInt()
-                                    val target = (draggingIndex + colShift + rowShift * 3)
-                                        .coerceIn(0, sortedStickers.lastIndex)
-                                    hoverTargetIndex = target
-                                    if (target != draggingIndex && draggingIndex >= 0) {
-                                        if (motion.hapticFeedback) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                        viewModel.moveSticker(draggingIndex, target)
-                                        draggingIndex = target
-                                        dragOffsetX = 0f
-                                        dragOffsetY = 0f
-                                    }
-                                }
-                            )
                         },
                     onToggleSelect = {
                         if (motion.hapticFeedback) {

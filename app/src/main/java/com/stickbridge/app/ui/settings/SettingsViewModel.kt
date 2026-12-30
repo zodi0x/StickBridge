@@ -20,14 +20,14 @@ import kotlinx.coroutines.launch
 
 class SettingsViewModel(
     private val settingsStore: SettingsDataStore,
+    settingsState: StateFlow<AppSettings>,
     private val tokenStore: SecureTokenStore,
     private val telegramClient: TelegramClient,
     private val repository: StickerRepository,
     private val logger: DiagnosticsLogger
 ) : ViewModel() {
 
-    val settings: StateFlow<AppSettings> = settingsStore.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+    val settings: StateFlow<AppSettings> = settingsState
 
     val logs: StateFlow<List<LogEntry>> = logger.logsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -55,12 +55,8 @@ class SettingsViewModel(
         viewModelScope.launch { settingsStore.setOledMode(enabled) }
     }
 
-    fun setIdleWaveMotion(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setIdleWaveMotion(enabled) }
-    }
-
-    fun setExpressiveTransitions(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setExpressiveTransitions(enabled) }
+    fun setReduceMotion(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setReduceMotion(enabled) }
     }
 
     fun setHapticFeedback(enabled: Boolean) {
@@ -111,6 +107,7 @@ class SettingsViewModel(
 
     class Factory(
         private val settingsStore: SettingsDataStore,
+        private val settingsState: StateFlow<AppSettings>,
         private val tokenStore: SecureTokenStore,
         private val telegramClient: TelegramClient,
         private val repository: StickerRepository,
@@ -118,6 +115,6 @@ class SettingsViewModel(
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            SettingsViewModel(settingsStore, tokenStore, telegramClient, repository, logger) as T
+            SettingsViewModel(settingsStore, settingsState, tokenStore, telegramClient, repository, logger) as T
     }
 }

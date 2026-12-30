@@ -19,13 +19,12 @@ import androidx.compose.ui.graphics.graphicsLayer
  */
 @Immutable
 data class MotionPrefs(
-    val idleWaveMotion: Boolean = true,
-    val expressiveTransitions: Boolean = true,
+    val reduceMotion: Boolean = false,
     val hapticFeedback: Boolean = true,
     val systemAnimationsEnabled: Boolean = true
 ) {
-    val wavesActive: Boolean get() = idleWaveMotion && systemAnimationsEnabled
-    val transitionsActive: Boolean get() = expressiveTransitions && systemAnimationsEnabled
+    val wavesActive: Boolean get() = !reduceMotion && systemAnimationsEnabled
+    val transitionsActive: Boolean get() = !reduceMotion && systemAnimationsEnabled
 }
 
 val LocalMotionPrefs = compositionLocalOf { MotionPrefs() }

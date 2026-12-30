@@ -7,12 +7,32 @@ import com.stickbridge.app.data.local.StickBridgeDatabase
 import com.stickbridge.app.data.remote.TelegramClient
 import com.stickbridge.app.data.repository.DiagnosticsLogger
 import com.stickbridge.app.data.repository.StickerRepository
+import com.stickbridge.app.domain.model.AppSettings
+import com.stickbridge.app.domain.model.AppThemeMode
 import com.stickbridge.app.whatsapp.ContentsJsonManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 
 class AppContainer(app: Application) {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     val database = StickBridgeDatabase.getInstance(app)
     val logger = DiagnosticsLogger(database.logDao())
     val settingsStore = SettingsDataStore(app)
+    val settingsState: StateFlow<AppSettings> = settingsStore.settingsFlow
+        .stateIn(
+            scope = appScope,
+            started = SharingStarted.Eagerly,
+            initialValue = AppSettings(
+                themeMode = AppThemeMode.DARK,
+                dynamicColors = true,
+                oledMode = false
+            )
+        )
     val tokenStore = SecureTokenStore(app)
     val telegramClient = TelegramClient(tokenStore)
     val contentsManager = ContentsJsonManager(app)

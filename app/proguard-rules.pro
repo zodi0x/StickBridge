@@ -1,0 +1,3 @@
+-keep class com.stickbridge.app.data.remote.** { *; }
+-keep class com.stickbridge.app.whatsapp.** { *; }
+-keep class com.stickbridge.app.domain.model.** { *; }

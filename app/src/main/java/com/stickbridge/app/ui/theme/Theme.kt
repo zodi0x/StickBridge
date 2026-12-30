@@ -86,7 +86,7 @@ private val StickBridgeShapes = Shapes(
 @Composable
 fun StickBridgeTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
-    dynamicColors: Boolean = true,
+    dynamicColors: Boolean = false,
     oledMode: Boolean = false,
     content: @Composable () -> Unit
 ) {

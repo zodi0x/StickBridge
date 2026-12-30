@@ -29,7 +29,7 @@ class AppContainer(app: Application) {
             started = SharingStarted.Eagerly,
             initialValue = AppSettings(
                 themeMode = AppThemeMode.DARK,
-                dynamicColors = true,
+                dynamicColors = false,
                 oledMode = false
             )
         )

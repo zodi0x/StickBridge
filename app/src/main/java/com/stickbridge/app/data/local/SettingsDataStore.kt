@@ -33,7 +33,7 @@ class SettingsDataStore(private val context: Context) {
         } ?: AppThemeMode.DARK
         AppSettings(
             themeMode = theme,
-            dynamicColors = prefs[Keys.DYNAMIC_COLORS] ?: true,
+            dynamicColors = prefs[Keys.DYNAMIC_COLORS] ?: false,
             oledMode = prefs[Keys.OLED_MODE] ?: false,
             reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,

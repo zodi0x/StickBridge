@@ -98,7 +98,7 @@ data class LogEntry(
 
 data class AppSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val dynamicColors: Boolean = true,
+    val dynamicColors: Boolean = false,
     val oledMode: Boolean = false,
     val reduceMotion: Boolean = false,
     val hapticFeedback: Boolean = true,

@@ -36,7 +36,8 @@ object StickerConverter {
         val outputFile: File,
         val fileSizeBytes: Long,
         val usedFps: Int? = null,
-        val usedQuality: Int? = null
+        val usedQuality: Int? = null,
+        val frameCount: Int = 1
     )
 
     fun convertStaticSticker(sourceFile: File, outputFile: File): ConversionResult {
@@ -56,7 +57,8 @@ object StickerConverter {
                     return ConversionResult(
                         outputFile = outputFile,
                         fileSizeBytes = bytes.size.toLong(),
-                        usedQuality = quality
+                        usedQuality = quality,
+                        frameCount = 1
                     )
                 }
             }
@@ -76,12 +78,16 @@ object StickerConverter {
         format: StickerFormat,
         outputFile: File
     ): ConversionResult {
+        if (format == StickerFormat.STATIC) {
+            return convertStaticToAnimatedWebp(sourceFile, outputFile)
+        }
+
         var lastSize = 0L
         for (fps in FPS_STEPS) {
             val (frames, frameDurationMs) = when (format) {
                 StickerFormat.TGS -> TgsFrameRenderer.renderFrames(sourceFile, STICKER_SIZE, fps)
                 StickerFormat.WEBM -> WebmFrameExtractor.extractFrames(sourceFile, STICKER_SIZE, fps)
-                StickerFormat.STATIC -> return convertStaticSticker(sourceFile, outputFile)
+                StickerFormat.STATIC -> error("Handled above")
             }
             try {
                 for (quality in QUALITY_STEPS) {
@@ -94,7 +100,8 @@ object StickerConverter {
                             outputFile = outputFile,
                             fileSizeBytes = lastSize,
                             usedFps = fps,
-                            usedQuality = quality
+                            usedQuality = quality,
+                            frameCount = frames.size
                         )
                     }
                 }
@@ -105,6 +112,38 @@ object StickerConverter {
         throw IllegalStateException(
             "Animated sticker exceeded 500 KB even at 15 FPS / low quality (${lastSize / 1024} KB)."
         )
+    }
+
+    /**
+     * Converts a static image into a minimal 2-frame animated WebP so mixed Telegram packs
+     * (containing both static and animated stickers) still satisfy WhatsApp's rule that
+     * all stickers inside an animated pack must be animated WebP.
+     */
+    private fun convertStaticToAnimatedWebp(sourceFile: File, outputFile: File): ConversionResult {
+        val raw = BitmapFactory.decodeFile(sourceFile.absolutePath)
+            ?: throw IllegalStateException("Could not decode image file: ${sourceFile.name}")
+        val fitted = fitWithTransparentPadding(raw, STICKER_SIZE)
+        if (fitted !== raw) raw.recycle()
+        try {
+            val frames = listOf(fitted, fitted)
+            for (quality in QUALITY_STEPS) {
+                val bytes = AnimatedWebpEncoder.encode(frames, frameDurationMs = 500, quality = quality)
+                if (bytes.size < MAX_ANIMATED_BYTES) {
+                    outputFile.parentFile?.mkdirs()
+                    outputFile.writeBytes(bytes)
+                    return ConversionResult(
+                        outputFile = outputFile,
+                        fileSizeBytes = bytes.size.toLong(),
+                        usedFps = 2,
+                        usedQuality = quality,
+                        frameCount = 2
+                    )
+                }
+            }
+            throw IllegalStateException("Static sticker converted to animated WebP exceeded 500 KB.")
+        } finally {
+            fitted.recycle()
+        }
     }
 
     fun generateTrayIcon(sourceFile: File, format: StickerFormat, outputFile: File): ConversionResult {

@@ -74,6 +74,7 @@ class ImportViewModel(
             val result = repository.importFromTelegramLink(raw, publisher)
             _uiState.value = _uiState.value.copy(isLoading = false)
             result.onSuccess { pack ->
+                viewModelScope.launch { repository.ensureThumbnailsDownloaded(pack.identifier) }
                 onSuccess(pack.identifier)
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
@@ -90,6 +91,7 @@ class ImportViewModel(
             val result = repository.fetchBotInboxStickers(publisher)
             _uiState.value = _uiState.value.copy(isLoading = false)
             result.onSuccess { pack ->
+                viewModelScope.launch { repository.ensureThumbnailsDownloaded(pack.identifier) }
                 onSuccess(pack.identifier)
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(

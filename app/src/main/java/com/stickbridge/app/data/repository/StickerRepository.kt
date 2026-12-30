@@ -15,14 +15,21 @@ import com.stickbridge.app.domain.model.StickerItem
 import com.stickbridge.app.domain.model.StickerPack
 import com.stickbridge.app.whatsapp.ContentsJsonManager
 import com.stickbridge.app.whatsapp.StickerContentProvider
+import com.stickbridge.app.whatsapp.WhatsAppHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 class StickerRepository(
     private val context: Context,
@@ -30,11 +37,13 @@ class StickerRepository(
     private val telegramClient: TelegramClient,
     private val tokenStore: SecureTokenStore,
     private val contentsManager: ContentsJsonManager,
-    private val logger: DiagnosticsLogger
+    val logger: DiagnosticsLogger
 ) {
 
     private val _conversionProgress = MutableStateFlow<Map<String, ConversionProgress>>(emptyMap())
     val conversionProgress: StateFlow<Map<String, ConversionProgress>> = _conversionProgress.asStateFlow()
+
+    private val thumbnailJobsInFlight = ConcurrentHashMap.newKeySet<String>()
 
     val allPacksFlow: Flow<List<StickerPack>> = packDao.observeAllPacks().map { list ->
         list.map { it.toDomain() }
@@ -47,8 +56,8 @@ class StickerRepository(
         withContext(Dispatchers.IO) { packDao.getPack(identifier)?.toDomain() }
 
     /**
-     * Fetches a Telegram sticker set by link or short name, persists it locally in Room,
-     * and returns the saved pack identifier so the UI can navigate to the Pack Editor.
+     * Fetches a Telegram sticker set by link or short name, persists it locally in Room
+     * (including Telegram thumbnail file IDs for instant visual preview), and returns the saved pack.
      */
     suspend fun importFromTelegramLink(
         input: String,
@@ -81,7 +90,8 @@ class StickerRepository(
                 emojis = emojis,
                 position = idx,
                 isSelected = true,
-                isTrayIcon = idx == 0
+                isTrayIcon = idx == 0,
+                thumbnailFileId = tgSticker.bestThumbnailFileId
             )
         }
 
@@ -143,13 +153,16 @@ class StickerRepository(
                         emojis = tgSticker.emoji?.takeIf { it.isNotBlank() }?.let { listOf(it) } ?: listOf("😊"),
                         position = pos,
                         isSelected = true,
-                        isTrayIcon = pos == 0 && existingStickers.none { it.isTrayIcon }
+                        isTrayIcon = pos == 0,
+                        thumbnailFileId = tgSticker.bestThumbnailFileId
                     )
                 )
                 added++
             }
 
             val now = System.currentTimeMillis()
+            val firstSelectedId = existingStickers.firstOrNull { it.isSelected }?.id
+                ?: existingStickers.firstOrNull()?.id
             val pack = (existing ?: StickerPack(
                 identifier = inboxId,
                 name = "Bot Inbox",
@@ -157,20 +170,95 @@ class StickerRepository(
                 createdAt = now
             )).copy(
                 isAnimated = existingStickers.any { it.isAnimated },
-                trayStickerId = existingStickers.firstOrNull { it.isTrayIcon }?.id
-                    ?: existingStickers.firstOrNull()?.id,
+                trayStickerId = firstSelectedId,
                 updatedAt = now,
-                stickers = existingStickers
+                stickers = existingStickers.map { it.copy(isTrayIcon = it.id == firstSelectedId) }
             )
 
-            packDao.replacePackWithStickers(pack.toEntity(), existingStickers.map { it.toEntity() })
+            packDao.replacePackWithStickers(pack.toEntity(), pack.stickers.map { it.toEntity() })
             logger.info("BotInbox", "Added $added new sticker(s) to Bot Inbox.")
             Result.success(pack)
         }
 
     /**
+     * Downloads small Telegram preview thumbnails for any sticker missing a local preview so
+     * unconverted stickers display their actual artwork instead of just an emoji.
+     *
+     * For packs imported before thumbnailFileId existed, refreshes metadata from getStickerSet
+     * automatically if telegramShortName is present.
+     */
+    suspend fun ensureThumbnailsDownloaded(packIdentifier: String) = withContext(Dispatchers.IO) {
+        if (!thumbnailJobsInFlight.add(packIdentifier)) return@withContext
+        try {
+            var pack = getPack(packIdentifier) ?: return@withContext
+            val needsThumbIdBackfill = pack.stickers.any {
+                it.thumbnailFileId.isNullOrBlank() &&
+                    it.thumbnailFilePath.isNullOrBlank() &&
+                    it.sourceFilePath.isNullOrBlank() &&
+                    it.convertedFilePath.isNullOrBlank()
+            }
+
+            if (needsThumbIdBackfill && !pack.telegramShortName.isNullOrBlank() && tokenStore.getToken().isNotBlank()) {
+                val refreshed = telegramClient.fetchStickerSet(pack.telegramShortName!!).getOrNull()
+                if (refreshed != null) {
+                    val byFileId = refreshed.stickers.associateBy { it.fileId }
+                    val updatedStickers = pack.stickers.map { item ->
+                        val tg = byFileId[item.telegramFileId]
+                        if (tg != null && item.thumbnailFileId.isNullOrBlank()) {
+                            item.copy(thumbnailFileId = tg.bestThumbnailFileId)
+                        } else {
+                            item
+                        }
+                    }
+                    pack = pack.copy(stickers = updatedStickers)
+                    packDao.upsertStickers(updatedStickers.map { it.toEntity() })
+                }
+            }
+
+            val missing = pack.stickers.filter { item ->
+                val hasConverted = item.convertedFilePath?.let(::File)?.exists() == true
+                val hasSource = item.sourceFilePath?.let(::File)?.exists() == true
+                val hasThumb = item.thumbnailFilePath?.let(::File)?.exists() == true
+                !hasConverted && !hasSource && !hasThumb && !item.telegramFileId.startsWith("demo_")
+            }
+
+            if (missing.isEmpty() || tokenStore.getToken().isBlank()) return@withContext
+
+            val thumbDir = File(context.filesDir, "thumbnails/$packIdentifier").apply { mkdirs() }
+            val semaphore = Semaphore(5)
+            val downloaded = coroutineScope {
+                missing.map { item ->
+                    async {
+                        semaphore.withPermit {
+                            val fileIdToFetch = item.thumbnailFileId
+                                ?: if (item.format == StickerFormat.STATIC) item.telegramFileId else null
+                                ?: return@withPermit null
+                            val dest = File(thumbDir, "${item.id}_thumb.webp")
+                            if (dest.exists() && dest.length() > 0L) {
+                                return@withPermit item.copy(thumbnailFilePath = dest.absolutePath)
+                            }
+                            telegramClient.downloadFile(fileIdToFetch, dest)
+                                .getOrNull()
+                                ?.let { item.copy(thumbnailFilePath = it.absolutePath) }
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+
+            if (downloaded.isNotEmpty()) {
+                packDao.upsertStickers(downloaded.map { it.toEntity() })
+                logger.info("Preview", "Loaded ${downloaded.size} sticker preview(s) for '${pack.name}'.")
+            }
+        } catch (e: Exception) {
+            logger.warn("Preview", "Could not fetch previews for '$packIdentifier': ${e.message}")
+        } finally {
+            thumbnailJobsInFlight.remove(packIdentifier)
+        }
+    }
+
+    /**
      * Creates a built-in demo pack with local sample stickers so users can explore the
-     * editor, drag-to-reorder, tray selection, auto-chunking, and WhatsApp export immediately.
+     * editor, drag-to-reorder, auto-chunking, and WhatsApp export immediately.
      */
     suspend fun createDemoPack(defaultPublisher: String): StickerPack = withContext(Dispatchers.IO) {
         val identifier = "demo_pack_${System.currentTimeMillis() % 10000}"
@@ -219,12 +307,17 @@ class StickerRepository(
     }
 
     suspend fun savePack(pack: StickerPack, bumpVersion: Boolean = false) = withContext(Dispatchers.IO) {
+        val firstSelectedId = pack.selectedStickers.firstOrNull()?.id
+            ?: pack.stickers.firstOrNull()?.id
+        val normalizedStickers = pack.stickers.map { it.copy(isTrayIcon = it.id == firstSelectedId) }
         val updated = pack.copy(
+            trayStickerId = firstSelectedId,
             imageDataVersion = if (bumpVersion) pack.imageDataVersion + 1 else pack.imageDataVersion,
             isAnimated = pack.selectedStickers.any { it.isAnimated },
-            updatedAt = System.currentTimeMillis()
+            updatedAt = System.currentTimeMillis(),
+            stickers = normalizedStickers
         )
-        packDao.replacePackWithStickers(updated.toEntity(), updated.stickers.map { it.toEntity() })
+        packDao.replacePackWithStickers(updated.toEntity(), normalizedStickers.map { it.toEntity() })
         syncContentsJson()
     }
 
@@ -248,6 +341,7 @@ class StickerRepository(
         packDao.deletePack(identifier)
         contentsManager.deletePackFiles(identifier)
         File(context.filesDir, "downloads/$identifier").takeIf { it.exists() }?.deleteRecursively()
+        File(context.filesDir, "thumbnails/$identifier").takeIf { it.exists() }?.deleteRecursively()
         syncContentsJson()
         logger.info("Pack", "Deleted pack '$identifier'.")
     }
@@ -257,8 +351,27 @@ class StickerRepository(
     }
 
     /**
+     * Verifies actual whitelist status against WhatsApp & WhatsApp Business so the
+     * "In WhatsApp" badge never displays stale or false state.
+     */
+    suspend fun refreshWhatsAppStatus(packIdentifier: String? = null) = withContext(Dispatchers.IO) {
+        val targets = if (packIdentifier != null) {
+            listOfNotNull(getPack(packIdentifier))
+        } else {
+            packDao.getAllPacks().map { it.toDomain() }
+        }
+        for (pack in targets) {
+            val actuallyAdded = WhatsAppHelper.isPackAddedAnywhere(context, pack.identifier)
+            if (actuallyAdded != pack.isAddedToWhatsApp) {
+                packDao.setAddedToWhatsApp(pack.identifier, actuallyAdded, pack.updatedAt)
+            }
+        }
+    }
+
+    /**
      * Downloads (if needed) and converts all selected stickers in [packIdentifier] to
-     * WhatsApp-compliant WebP files + 96x96 tray icon, reporting real-time progress.
+     * WhatsApp-compliant WebP files + 96x96 tray icon (automatically using the first selected
+     * sticker as the tray icon), reporting real-time progress.
      */
     suspend fun convertPack(packIdentifier: String): Result<StickerPack> = withContext(Dispatchers.IO) {
         val pack = getPack(packIdentifier)
@@ -269,6 +382,7 @@ class StickerRepository(
             return@withContext Result.failure(IllegalStateException("Select at least 3 stickers to convert."))
         }
 
+        val packIsAnimated = selected.any { it.isAnimated }
         val packDir = contentsManager.packDir(packIdentifier)
         val rawDir = File(context.filesDir, "downloads/$packIdentifier").apply { mkdirs() }
         val total = selected.size
@@ -314,17 +428,18 @@ class StickerRepository(
                         telegramClient.downloadFile(item.telegramFileId, dest).getOrThrow()
                     }
 
-                // 2. Convert to WhatsApp-compliant 512x512 WebP
+                // 2. Convert to WhatsApp-compliant 512x512 WebP.
+                //    If the pack is animated, encode ALL stickers as animated WebP to prevent mixed-pack rejection.
                 val outputName = "sticker_${String.format("%02d", index + 1)}.webp"
                 val outputFile = File(packDir, outputName)
-                val result = if (item.isAnimated) {
+                val result = if (packIsAnimated) {
                     StickerConverter.convertAnimatedSticker(sourceFile, item.format, outputFile)
                 } else {
                     StickerConverter.convertStaticSticker(sourceFile, outputFile)
                 }
 
                 val detail = if (result.usedFps != null) {
-                    "${result.fileSizeBytes / 1024} KB (${result.usedFps}fps, q${result.usedQuality})"
+                    "${result.fileSizeBytes / 1024} KB (${result.frameCount} frames, ${result.usedFps}fps, q${result.usedQuality})"
                 } else {
                     "${result.fileSizeBytes / 1024} KB (q${result.usedQuality})"
                 }
@@ -347,12 +462,12 @@ class StickerRepository(
             }
         }
 
-        // 3. Generate 96x96 tray icon (< 50 KB)
-        val traySourceItem = updatedStickersMap.values.firstOrNull { it.id == pack.trayStickerId && it.isSelected }
-            ?: updatedStickersMap.values.firstOrNull { it.isTrayIcon && it.isSelected }
-            ?: updatedStickersMap.values.firstOrNull { it.isSelected && it.sourceFilePath != null }
+        // 3. Auto-generate 96x96 tray icon (< 50 KB) from the first selected sticker
+        val traySourceItem = selected
+            .mapNotNull { updatedStickersMap[it.id] }
+            .firstOrNull { !it.sourceFilePath.isNullOrBlank() && File(it.sourceFilePath).exists() }
 
-        var trayFileName: String? = pack.trayImageFile
+        var trayFileName: String? = null
         if (traySourceItem?.sourceFilePath != null) {
             runCatching {
                 val trayFile = File(packDir, "tray_icon.png")
@@ -368,12 +483,14 @@ class StickerRepository(
             }
         }
 
-        val finalStickers = pack.stickers.map { updatedStickersMap[it.id] ?: it }
+        val finalStickers = pack.stickers.map { item ->
+            (updatedStickersMap[item.id] ?: item).copy(isTrayIcon = item.id == traySourceItem?.id)
+        }
         val finalPack = pack.copy(
-            trayImageFile = trayFileName,
+            trayImageFile = trayFileName ?: pack.trayImageFile,
             trayStickerId = traySourceItem?.id,
             imageDataVersion = pack.imageDataVersion + 1,
-            isAnimated = finalStickers.any { it.isSelected && it.isAnimated },
+            isAnimated = packIsAnimated,
             updatedAt = System.currentTimeMillis(),
             stickers = finalStickers
         )
@@ -403,15 +520,12 @@ class StickerRepository(
         contentsManager.writeContents(allPacks)
     }
 
-    fun clearConversionProgress(packIdentifier: String) {
-        _conversionProgress.value = _conversionProgress.value - packIdentifier
-    }
-
     fun getCacheSizeBytes(): Long = contentsManager.getCacheSizeBytes()
 
     fun clearCache() {
         contentsManager.clearTemporaryCache()
-        logger.info("Cache", "Cleared temporary download and image cache.")
+        File(context.filesDir, "thumbnails").takeIf { it.exists() }?.deleteRecursively()
+        logger.info("Cache", "Cleared temporary download, thumbnail, and image cache.")
     }
 
     private fun updateProgress(progress: ConversionProgress) {

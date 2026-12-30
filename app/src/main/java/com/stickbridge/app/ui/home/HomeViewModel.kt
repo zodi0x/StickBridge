@@ -26,9 +26,30 @@ class HomeViewModel(
         }
     }
 
-    fun markAddedToWhatsApp(identifier: String) {
+    fun refreshWhatsAppStatus() {
         viewModelScope.launch {
-            repository.markAddedToWhatsApp(identifier, true)
+            repository.refreshWhatsAppStatus()
+        }
+    }
+
+    fun markAddedToWhatsApp(identifier: String, added: Boolean) {
+        viewModelScope.launch {
+            repository.markAddedToWhatsApp(identifier, added)
+        }
+    }
+
+    fun prepareForWhatsApp(onReady: () -> Unit) {
+        viewModelScope.launch {
+            repository.syncContentsJson()
+            onReady()
+        }
+    }
+
+    fun logWhatsAppOutcome(tag: String, message: String, isError: Boolean = false) {
+        if (isError) {
+            repository.logger.error(tag, message)
+        } else {
+            repository.logger.info(tag, message)
         }
     }
 

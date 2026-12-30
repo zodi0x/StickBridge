@@ -71,7 +71,8 @@ class MainActivity : ComponentActivity() {
                     add(GifDecoder.Factory())
                 }
             }
-            .crossfade(true)
+            .crossfade(false)
+            .allowHardware(false)
             .build()
         Coil.setImageLoader(loader)
     }

@@ -59,13 +59,21 @@ class ContentsJsonManager(private val context: Context) {
     fun writeContents(packs: List<StickerPack>) {
         val validPacks = packs
             .filter { pack ->
-                val selected = pack.selectedStickers.filter { !it.convertedFileName.isNullOrBlank() }
+                val selected = pack.selectedStickers.filter { item ->
+                    val name = item.convertedFileName
+                    !name.isNullOrBlank() && getStickerAssetFile(pack.identifier, name) != null
+                }
+                val trayFile = pack.trayImageFile
                 selected.size in PackChunker.MIN_STICKERS_PER_PACK..PackChunker.MAX_STICKERS_PER_PACK &&
-                    !pack.trayImageFile.isNullOrBlank()
+                    !trayFile.isNullOrBlank() &&
+                    getStickerAssetFile(pack.identifier, trayFile) != null
             }
             .map { pack ->
                 val stickers = pack.selectedStickers
-                    .filter { !it.convertedFileName.isNullOrBlank() }
+                    .filter { item ->
+                        val name = item.convertedFileName
+                        !name.isNullOrBlank() && getStickerAssetFile(pack.identifier, name) != null
+                    }
                     .map { item ->
                         WhatsAppStickerJson(
                             imageFile = item.convertedFileName!!,
@@ -74,7 +82,7 @@ class ContentsJsonManager(private val context: Context) {
                     }
                 WhatsAppPackJson(
                     identifier = pack.identifier,
-                    name = pack.name.take(128),
+                    name = pack.name.take(128).ifBlank { pack.identifier },
                     publisher = pack.publisher.take(128).ifBlank { "StickBridge" },
                     trayImageFile = pack.trayImageFile!!,
                     imageDataVersion = pack.imageDataVersion.toString(),

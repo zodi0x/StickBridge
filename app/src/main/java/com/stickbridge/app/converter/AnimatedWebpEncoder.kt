@@ -66,7 +66,8 @@ object AnimatedWebpEncoder {
         writeChunk(body, "ANIM", anim)
 
         // 3. ANMF chunks (16-byte header + frame chunk payload)
-        val clampedDuration = frameDurationMs.coerceIn(16, 10000)
+        val maxPerFrame = (10_000 / encodedFrames.size).coerceAtLeast(16)
+        val clampedDuration = frameDurationMs.coerceIn(16, maxPerFrame)
         for (frame in encodedFrames) {
             val anmfStream = ByteArrayOutputStream(16 + frame.payloadBytes.size)
             val header = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).apply {

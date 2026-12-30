@@ -1,6 +1,8 @@
 package com.stickbridge.app.ui.editor
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,15 +30,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,8 +54,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -67,7 +70,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -75,17 +77,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.stickbridge.app.domain.model.PackChunker
 import com.stickbridge.app.domain.model.StickerItem
 import com.stickbridge.app.ui.components.ConversionProgressCard
 import com.stickbridge.app.ui.components.PackTypeBadge
 import com.stickbridge.app.ui.components.ShimmerBox
 import com.stickbridge.app.ui.components.StatusBadge
+import com.stickbridge.app.ui.components.StickerPreview
+import com.stickbridge.app.whatsapp.WhatsAppAddResult
 import com.stickbridge.app.whatsapp.WhatsAppHelper
 import com.stickbridge.app.whatsapp.WhatsAppTarget
-import java.io.File
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -101,13 +106,80 @@ fun PackEditorScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var showWhatsAppSheet by remember { mutableStateOf(false) }
+    var whatsAppErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Keep "In WhatsApp" status accurate whenever returning from WhatsApp
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshWhatsAppStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Must use StartActivityForResult so WhatsApp receives a valid callingPackage and returns RESULT_OK or validation_error
+    val whatsAppLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val packId = pack?.identifier ?: return@rememberLauncherForActivityResult
+        when (val parsed = WhatsAppHelper.parseResult(result.resultCode, result.data)) {
+            is WhatsAppAddResult.Added -> {
+                viewModel.markAddedToWhatsApp(true)
+                viewModel.logWhatsAppOutcome("WhatsApp", "Pack '$packId' added/updated in WhatsApp.")
+                viewModel.showMessage("Sticker pack added to WhatsApp!")
+            }
+            is WhatsAppAddResult.ValidationError -> {
+                val stillAdded = WhatsAppHelper.isPackAddedAnywhere(context, packId)
+                viewModel.markAddedToWhatsApp(stillAdded)
+                viewModel.logWhatsAppOutcome(
+                    "WhatsApp",
+                    "Validation error for '$packId': ${parsed.message}",
+                    isError = true
+                )
+                whatsAppErrorMessage = parsed.message
+            }
+            is WhatsAppAddResult.Cancelled -> {
+                val stillAdded = WhatsAppHelper.isPackAddedAnywhere(context, packId)
+                viewModel.markAddedToWhatsApp(stillAdded)
+                viewModel.logWhatsAppOutcome("WhatsApp", "WhatsApp add cancelled for '$packId'.")
+                if (!stillAdded) {
+                    viewModel.showMessage("Cancelled — pack was not added to WhatsApp.")
+                }
+            }
+        }
+    }
 
     LaunchedEffect(message) {
         message?.let {
             snackbarHostState.showSnackbar(it)
             viewModel.clearMessage()
+        }
+    }
+
+    fun launchWhatsApp(target: WhatsAppTarget) {
+        showWhatsAppSheet = false
+        viewModel.prepareForWhatsApp(context) { readyPack ->
+            val intent = WhatsAppHelper.createAddPackIntent(
+                identifier = readyPack.identifier,
+                packName = readyPack.name,
+                target = target
+            )
+            if (!WhatsAppHelper.canResolveAddPackIntent(context, intent)) {
+                val msg = "${target.displayName} is not installed on this device or cannot receive sticker packs."
+                viewModel.logWhatsAppOutcome("WhatsApp", msg, isError = true)
+                whatsAppErrorMessage = msg
+            } else {
+                viewModel.logWhatsAppOutcome(
+                    "WhatsApp",
+                    "Launching ${target.displayName} for '${readyPack.identifier}' (v${readyPack.imageDataVersion}, animated=${readyPack.isAnimated})."
+                )
+                whatsAppLauncher.launch(intent)
+            }
         }
     }
 
@@ -166,7 +238,7 @@ fun PackEditorScreen(
                         enabled = currentPack.isReadyForWhatsApp && progress?.isRunning != true,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Rounded.Send, null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Send, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(if (currentPack.isAddedToWhatsApp) "Update WA" else "Add to WA")
                     }
@@ -315,7 +387,7 @@ fun PackEditorScreen(
             // Helper hint
             item(span = { GridItemSpan(3) }) {
                 Text(
-                    text = "Tap to select/deselect • Long-press & drag to reorder • Star sets 96×96 tray icon",
+                    text = "Tap to select/deselect • Long-press & drag to reorder",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
@@ -331,7 +403,6 @@ fun PackEditorScreen(
                 StickerEditorTile(
                     item = item,
                     index = index,
-                    isTray = item.id == currentPack.trayStickerId || item.isTrayIcon,
                     isDragging = isDragging,
                     modifier = Modifier
                         .zIndex(if (isDragging) 10f else 0f)
@@ -377,7 +448,6 @@ fun PackEditorScreen(
                             )
                         },
                     onToggleSelect = { viewModel.toggleSelect(item.id) },
-                    onSetTray = { viewModel.setTrayIcon(item.id) },
                     onRemove = { viewModel.removeSticker(item.id) }
                 )
             }
@@ -405,37 +475,13 @@ fun PackEditorScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(
-                    onClick = {
-                        showWhatsAppSheet = false
-                        WhatsAppHelper.launchAddPack(
-                            context,
-                            currentPack.identifier,
-                            currentPack.name,
-                            WhatsAppTarget.WHATSAPP
-                        ).onSuccess {
-                            viewModel.markAddedToWhatsApp()
-                        }.onFailure { err ->
-                            Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
-                        }
-                    },
+                    onClick = { launchWhatsApp(WhatsAppTarget.WHATSAPP) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("WhatsApp")
                 }
                 OutlinedButton(
-                    onClick = {
-                        showWhatsAppSheet = false
-                        WhatsAppHelper.launchAddPack(
-                            context,
-                            currentPack.identifier,
-                            currentPack.name,
-                            WhatsAppTarget.WHATSAPP_BUSINESS
-                        ).onSuccess {
-                            viewModel.markAddedToWhatsApp()
-                        }.onFailure { err ->
-                            Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
-                        }
-                    },
+                    onClick = { launchWhatsApp(WhatsAppTarget.WHATSAPP_BUSINESS) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("WhatsApp Business")
@@ -443,37 +489,42 @@ fun PackEditorScreen(
             }
         }
     }
+
+    whatsAppErrorMessage?.let { err ->
+        AlertDialog(
+            onDismissRequest = { whatsAppErrorMessage = null },
+            title = { Text("WhatsApp couldn't add pack") },
+            text = { Text(err) },
+            confirmButton = {
+                TextButton(onClick = { whatsAppErrorMessage = null }) {
+                    Text("OK")
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun StickerEditorTile(
     item: StickerItem,
     index: Int,
-    isTray: Boolean,
     isDragging: Boolean,
     modifier: Modifier = Modifier,
     onToggleSelect: () -> Unit,
-    onSetTray: () -> Unit,
     onRemove: () -> Unit
 ) {
     val borderStroke = when {
         isDragging -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
         !item.conversionError.isNullOrBlank() -> BorderStroke(2.dp, MaterialTheme.colorScheme.error)
-        isTray -> BorderStroke(2.dp, MaterialTheme.colorScheme.tertiary)
         item.isSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
         else -> null
-    }
-
-    val previewFile = remember(item.convertedFilePath, item.sourceFilePath) {
-        item.convertedFilePath?.let(::File)?.takeIf(File::exists)
-            ?: item.sourceFilePath?.let(::File)?.takeIf(File::exists)
     }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .alpha(if (item.isSelected) 1f else 0.45f)
+            .alpha(if (item.isSelected) 1f else 0.55f)
             .clickable(onClick = onToggleSelect),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -481,22 +532,13 @@ private fun StickerEditorTile(
         shadowElevation = if (isDragging) 8.dp else 0.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (previewFile != null) {
-                AsyncImage(
-                    model = previewFile,
-                    contentDescription = "Sticker ${index + 1}",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(14.dp),
-                    contentScale = ContentScale.Fit
-                )
-            } else {
-                Text(
-                    text = item.emojis.firstOrNull() ?: "🙂",
-                    style = MaterialTheme.typography.headlineLarge,
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
+            StickerPreview(
+                item = item,
+                contentDescription = "Sticker ${index + 1}",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp)
+            )
 
             // Top-left selection badge
             Box(
@@ -568,23 +610,23 @@ private fun StickerEditorTile(
                 }
             }
 
-            // Bottom-right tray icon star
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(4.dp)
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-                    .clickable(onClick = onSetTray),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isTray) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    contentDescription = "Set as tray icon",
-                    tint = if (isTray) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp)
-                )
+            // Subtle format tag on bottom-right for animated stickers that haven't been converted yet
+            if (item.isAnimated && !item.isConverted) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                ) {
+                    Text(
+                        text = "ANIM",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
             }
         }
     }

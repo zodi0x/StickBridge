@@ -15,8 +15,8 @@ android {
         applicationId = "com.stickbridge.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -96,8 +96,9 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
 
-    // Lottie for rendering Telegram .tgs (gzipped Lottie JSON) stickers
+    // Lottie for rendering Telegram .tgs (gzipped Lottie JSON) stickers & live previews
     implementation("com.airbnb.android:lottie:6.6.0")
+    implementation("com.airbnb.android:lottie-compose:6.6.0")
 
     // Local persistence: Room
     val roomVersion = "2.6.1"

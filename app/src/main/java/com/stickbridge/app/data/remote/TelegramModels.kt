@@ -18,6 +18,14 @@ data class TelegramStickerSet(
     @SerializedName("stickers") val stickers: List<TelegramSticker> = emptyList()
 )
 
+data class TelegramPhotoSize(
+    @SerializedName("file_id") val fileId: String,
+    @SerializedName("file_unique_id") val fileUniqueId: String,
+    @SerializedName("width") val width: Int = 128,
+    @SerializedName("height") val height: Int = 128,
+    @SerializedName("file_size") val fileSize: Long? = null
+)
+
 data class TelegramSticker(
     @SerializedName("file_id") val fileId: String,
     @SerializedName("file_unique_id") val fileUniqueId: String,
@@ -25,10 +33,15 @@ data class TelegramSticker(
     @SerializedName("height") val height: Int = 512,
     @SerializedName("is_animated") val isAnimated: Boolean = false,
     @SerializedName("is_video") val isVideo: Boolean = false,
+    @SerializedName("thumbnail") val thumbnail: TelegramPhotoSize? = null,
+    @SerializedName("thumb") val thumb: TelegramPhotoSize? = null,
     @SerializedName("emoji") val emoji: String? = null,
     @SerializedName("set_name") val setName: String? = null,
     @SerializedName("file_size") val fileSize: Long? = null
-)
+) {
+    val bestThumbnailFileId: String?
+        get() = thumbnail?.fileId ?: thumb?.fileId
+}
 
 data class TelegramFile(
     @SerializedName("file_id") val fileId: String,

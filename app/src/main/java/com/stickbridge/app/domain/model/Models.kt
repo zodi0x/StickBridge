@@ -27,6 +27,8 @@ data class StickerItem(
     val position: Int,
     val isSelected: Boolean = true,
     val isTrayIcon: Boolean = false,
+    val thumbnailFileId: String? = null,
+    val thumbnailFilePath: String? = null,
     val sourceFilePath: String? = null,
     val convertedFileName: String? = null,
     val convertedFilePath: String? = null,

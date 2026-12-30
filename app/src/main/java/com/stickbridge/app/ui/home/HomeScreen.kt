@@ -1,6 +1,7 @@
 package com.stickbridge.app.ui.home
 
-import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,13 +22,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -46,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,21 +56,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.stickbridge.app.domain.model.ConversionProgress
 import com.stickbridge.app.domain.model.StickerPack
 import com.stickbridge.app.ui.components.EmptyStateCard
 import com.stickbridge.app.ui.components.PackTypeBadge
 import com.stickbridge.app.ui.components.StatusBadge
+import com.stickbridge.app.ui.components.StickerPreview
+import com.stickbridge.app.whatsapp.WhatsAppAddResult
 import com.stickbridge.app.whatsapp.WhatsAppHelper
 import com.stickbridge.app.whatsapp.WhatsAppTarget
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,8 +86,45 @@ fun HomeScreen(
     val progressMap by viewModel.conversionProgress.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var packToDelete by remember { mutableStateOf<StickerPack?>(null) }
+    var activeWhatsAppPackId by remember { mutableStateOf<String?>(null) }
+    var whatsAppErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Re-verify real WhatsApp whitelist status whenever returning to the app
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshWhatsAppStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val whatsAppLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val packId = activeWhatsAppPackId ?: return@rememberLauncherForActivityResult
+        when (val parsed = WhatsAppHelper.parseResult(result.resultCode, result.data)) {
+            is WhatsAppAddResult.Added -> {
+                viewModel.markAddedToWhatsApp(packId, true)
+                viewModel.logWhatsAppOutcome("WhatsApp", "Pack '$packId' added/updated in WhatsApp.")
+            }
+            is WhatsAppAddResult.ValidationError -> {
+                viewModel.markAddedToWhatsApp(packId, WhatsAppHelper.isPackAddedAnywhere(context, packId))
+                viewModel.logWhatsAppOutcome("WhatsApp", "Rejected '$packId': ${parsed.message}", isError = true)
+                whatsAppErrorMessage = parsed.message
+            }
+            is WhatsAppAddResult.Cancelled -> {
+                val stillAdded = WhatsAppHelper.isPackAddedAnywhere(context, packId)
+                viewModel.markAddedToWhatsApp(packId, stillAdded)
+                viewModel.logWhatsAppOutcome("WhatsApp", "Add cancelled for '$packId'.")
+            }
+        }
+        activeWhatsAppPackId = null
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -149,16 +190,19 @@ fun HomeScreen(
                         onClick = { onOpenPack(pack.identifier) },
                         onDelete = { packToDelete = pack },
                         onQuickAdd = { target ->
-                            val result = WhatsAppHelper.launchAddPack(
-                                context = context,
+                            val intent = WhatsAppHelper.createAddPackIntent(
                                 identifier = pack.identifier,
                                 packName = pack.name,
                                 target = target
                             )
-                            result.onSuccess {
-                                viewModel.markAddedToWhatsApp(pack.identifier)
-                            }.onFailure { err ->
-                                Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
+                            if (!WhatsAppHelper.canResolveAddPackIntent(context, intent)) {
+                                whatsAppErrorMessage = "${target.displayName} is not installed or cannot receive sticker packs."
+                                viewModel.logWhatsAppOutcome("WhatsApp", whatsAppErrorMessage!!, isError = true)
+                            } else {
+                                activeWhatsAppPackId = pack.identifier
+                                viewModel.prepareForWhatsApp {
+                                    whatsAppLauncher.launch(intent)
+                                }
                             }
                         }
                     )
@@ -189,6 +233,19 @@ fun HomeScreen(
             }
         )
     }
+
+    whatsAppErrorMessage?.let { err ->
+        AlertDialog(
+            onDismissRequest = { whatsAppErrorMessage = null },
+            title = { Text("WhatsApp couldn't add pack") },
+            text = { Text(err) },
+            confirmButton = {
+                TextButton(onClick = { whatsAppErrorMessage = null }) {
+                    Text("OK")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -199,18 +256,12 @@ private fun PackGridCard(
     onDelete: () -> Unit,
     onQuickAdd: (WhatsAppTarget) -> Unit
 ) {
-    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val previewFile = remember(pack.identifier, pack.trayImageFile, pack.stickers) {
-        val trayPath = pack.trayImageFile?.let { File(context.filesDir, "stickers/${pack.identifier}/$it") }
-        when {
-            trayPath != null && trayPath.exists() -> trayPath
-            else -> pack.selectedStickers.firstNotNullOfOrNull { item ->
-                item.convertedFilePath?.let(::File)?.takeIf(File::exists)
-                    ?: item.sourceFilePath?.let(::File)?.takeIf(File::exists)
-            }
-        }
+    val previewSticker = remember(pack.stickers) {
+        pack.selectedStickers.firstOrNull { it.isConverted }
+            ?: pack.selectedStickers.firstOrNull()
+            ?: pack.stickers.firstOrNull()
     }
 
     Card(
@@ -231,18 +282,17 @@ private fun PackGridCard(
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
-                if (previewFile != null) {
-                    AsyncImage(
-                        model = previewFile,
+                if (previewSticker != null) {
+                    StickerPreview(
+                        item = previewSticker,
                         contentDescription = pack.name,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(12.dp),
-                        contentScale = ContentScale.Fit
+                            .padding(12.dp)
                     )
                 } else {
                     Text(
-                        text = pack.stickers.firstOrNull()?.emojis?.firstOrNull() ?: "🎨",
+                        text = "🎨",
                         style = MaterialTheme.typography.displaySmall
                     )
                 }
@@ -277,7 +327,7 @@ private fun PackGridCard(
                         if (pack.isReadyForWhatsApp) {
                             DropdownMenuItem(
                                 text = { Text("Add to WhatsApp") },
-                                leadingIcon = { Icon(Icons.Rounded.Send, null) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Send, null) },
                                 onClick = {
                                     menuExpanded = false
                                     onQuickAdd(WhatsAppTarget.WHATSAPP)
@@ -285,7 +335,7 @@ private fun PackGridCard(
                             )
                             DropdownMenuItem(
                                 text = { Text("Add to WA Business") },
-                                leadingIcon = { Icon(Icons.Rounded.Send, null) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Send, null) },
                                 onClick = {
                                     menuExpanded = false
                                     onQuickAdd(WhatsAppTarget.WHATSAPP_BUSINESS)

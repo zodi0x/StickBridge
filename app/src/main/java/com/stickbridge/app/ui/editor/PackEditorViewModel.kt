@@ -8,6 +8,7 @@ import com.stickbridge.app.converter.ConversionWorker
 import com.stickbridge.app.data.repository.StickerRepository
 import com.stickbridge.app.domain.model.ConversionProgress
 import com.stickbridge.app.domain.model.StickerPack
+import com.stickbridge.app.whatsapp.StickerContentProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +40,16 @@ class PackEditorViewModel(
                 _progress.value = map[packIdentifier]
             }
         }
+        // Immediately download Telegram preview thumbnails for unconverted stickers
+        viewModelScope.launch {
+            repository.ensureThumbnailsDownloaded(packIdentifier)
+        }
+    }
+
+    fun refreshWhatsAppStatus() {
+        viewModelScope.launch {
+            repository.refreshWhatsAppStatus(packIdentifier)
+        }
     }
 
     fun updateName(name: String) {
@@ -69,30 +80,12 @@ class PackEditorViewModel(
         viewModelScope.launch { repository.savePack(updated) }
     }
 
-    fun setTrayIcon(stickerId: String) {
-        val current = _pack.value ?: return
-        val updatedStickers = current.stickers.map { item ->
-            item.copy(isTrayIcon = item.id == stickerId)
-        }
-        val updated = current.copy(trayStickerId = stickerId, stickers = updatedStickers)
-        _pack.value = updated
-        viewModelScope.launch {
-            repository.savePack(updated, bumpVersion = true)
-            _message.value = "Tray icon updated. Re-convert to refresh the 96x96 icon."
-        }
-    }
-
     fun removeSticker(stickerId: String) {
         val current = _pack.value ?: return
         val remaining = current.stickers
             .filterNot { it.id == stickerId }
             .mapIndexed { idx, item -> item.copy(position = idx) }
-        val newTrayId = current.trayStickerId?.takeIf { id -> remaining.any { it.id == id } }
-            ?: remaining.firstOrNull()?.id
-        val updated = current.copy(
-            trayStickerId = newTrayId,
-            stickers = remaining.map { it.copy(isTrayIcon = it.id == newTrayId) }
-        )
+        val updated = current.copy(stickers = remaining)
         _pack.value = updated
         viewModelScope.launch { repository.savePack(updated) }
     }
@@ -127,10 +120,31 @@ class PackEditorViewModel(
         }
     }
 
-    fun markAddedToWhatsApp() {
+    fun prepareForWhatsApp(context: Context, onReady: (StickerPack) -> Unit) {
+        val current = _pack.value ?: return
         viewModelScope.launch {
-            repository.markAddedToWhatsApp(packIdentifier, true)
+            repository.savePack(current)
+            StickerContentProvider.notifyPackChanged(context, current.identifier)
+            onReady(current)
         }
+    }
+
+    fun markAddedToWhatsApp(added: Boolean) {
+        viewModelScope.launch {
+            repository.markAddedToWhatsApp(packIdentifier, added)
+        }
+    }
+
+    fun logWhatsAppOutcome(tag: String, message: String, isError: Boolean = false) {
+        if (isError) {
+            repository.logger.error(tag, message)
+        } else {
+            repository.logger.info(tag, message)
+        }
+    }
+
+    fun showMessage(msg: String) {
+        _message.value = msg
     }
 
     fun clearMessage() {

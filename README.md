@@ -42,7 +42,10 @@ app/src/main/java/com/stickbridge/app/
 
 ## Build
 
-Open `/home/antigravity/StickBridge` in Android Studio or run:
+Debug APKs are compiled via **GitHub Actions** (`.github/workflows/build-debug-apk.yml`) on pushes to `main`, pull requests, and manual `workflow_dispatch` runs.
+
+- APKs are uploaded strictly as **workflow Artifacts** (retained for 14 days) for testing — no GitHub Releases or tags are published automatically.
+- To build locally, open `/home/antigravity/StickBridge` in Android Studio or run:
 
 ```bash
 gradle assembleDebug
